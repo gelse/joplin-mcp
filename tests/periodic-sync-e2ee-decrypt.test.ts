@@ -73,7 +73,7 @@ describe('periodic post-sync E2EE decrypt structure (issue #29 comment 607240327
     const guardLine = lineOf(/if \[ -z "\$\{JOPLIN_MASTER_PASSWORD:-\}" \]; then/, block);
     const probeLine = lineOf(/local periodic_mk_probe_script=/, block);
     const decryptLine = lineOf(
-      /flock -w 120 "\$\{SYNC_LOCK_FILE\}" -c 'joplin e2ee decrypt --force'/,
+      /flock -w 120 "\$\{SYNC_LOCK_FILE\}" -c 'joplin e2ee decrypt --force --retry-failed-items'/,
       block,
     );
     expect(guardLine).toBeGreaterThan(0);
@@ -93,7 +93,7 @@ describe('periodic post-sync E2EE decrypt structure (issue #29 comment 607240327
     const block = periodicBlock();
     expect(block).toContain('decrypt_max_attempts=4');
     expect(block).toContain('decrypt_backoff_s=5');
-    expect(block).toMatch(/flock -w 120 "\$\{SYNC_LOCK_FILE\}" -c 'joplin e2ee decrypt --force'/);
+    expect(block).toMatch(/flock -w 120 "\$\{SYNC_LOCK_FILE\}" -c 'joplin e2ee decrypt --force --retry-failed-items'/);
   });
 
   it('never halts from the periodic path: no halt marker write, no START_PERIODIC_LOOP', () => {
@@ -142,7 +142,7 @@ describe('periodic post-sync E2EE decrypt structure (issue #29 comment 607240327
   });
 
   it('keeps exactly two flock-wrapped decrypt call sites: boot block + periodic helper', () => {
-    const calls = entrypoint.match(/flock -w 120 "\$\{SYNC_LOCK_FILE\}" -c 'joplin e2ee decrypt --force'/g);
+    const calls = entrypoint.match(/flock -w 120 "\$\{SYNC_LOCK_FILE\}" -c 'joplin e2ee decrypt --force(?: --retry-failed-items)?'/g);
     expect(calls?.length).toBe(2);
   });
 
