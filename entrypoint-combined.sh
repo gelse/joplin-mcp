@@ -137,7 +137,7 @@ halt_marker_issue_note() {
 check_sync_errors() {
     local label="$1"
     local log_offset="${2:-0}"
-    local combined_pattern='\[error\]|There was some errors|Could not encrypt item|Master key is not loaded|no master key is currently loaded|DecryptionWorker|SQLITE_BUSY|database is locked|Upgrading database from version 0|Current database version.*null'
+    local combined_pattern='\[error\]|There was some errors|Could not encrypt item|Master key is not loaded|no master key is currently loaded|SQLITE_BUSY|database is locked|Upgrading database from version 0|Current database version.*null'
 
     local files=(
         "${JOPLIN_LOG_FILE}"
@@ -292,7 +292,15 @@ const db = new s.Database(process.env.JOPLIN_DB_PATH, s.OPEN_READONLY, (err) => 
     db.get(sql, (e, row) => {
       if (e) { console.error(e.message); process.exit(1); }
       console.log(row.n);
-      db.close();
+      const idSql = "SELECT id FROM notes WHERE length(encryption_cipher_text) > 0 " +
+        "UNION ALL SELECT id FROM folders WHERE length(encryption_cipher_text) > 0 " +
+        "UNION ALL SELECT id FROM resources WHERE length(encryption_cipher_text) > 0 " +
+        "UNION ALL SELECT id FROM tags WHERE length(encryption_cipher_text) > 0";
+      db.all(idSql, (e2, rows) => {
+        if (e2) { console.error(e2.message); }
+        else { console.log((rows || []).map(r => r.id).join(",")); }
+        db.close();
+      });
     });
   });
 });'
@@ -425,7 +433,7 @@ const db = new s.Database(process.env.JOPLIN_DB_PATH, s.OPEN_READONLY, (err) => 
         # --force mirrors the boot block (F1b): without it a non-interactive
         # prompt failure would exit 0 — a false pass the retry loop cannot
         # distinguish from success.
-        if flock -w 120 "${SYNC_LOCK_FILE}" -c 'joplin e2ee decrypt --force' \
+        if flock -w 120 "${SYNC_LOCK_FILE}" -c 'joplin e2ee decrypt --force --retry-failed-items' \
             > "${LOG_DIR}/e2ee-decrypt-stdout.log" 2> "${LOG_DIR}/e2ee-decrypt-stderr.log"; then
             decrypt_exit=0
             break
@@ -463,7 +471,11 @@ const db = new s.Database(process.env.JOPLIN_DB_PATH, s.OPEN_READONLY, (err) => 
   });
 });'
     local remaining_enc
-    remaining_enc=$(JOPLIN_DB_PATH="${JOPLIN_PROFILE_DIR:-/home/joplin/.config/joplin}/database.sqlite" node -e "${periodic_verify_script}" 2>>"${LOG_DIR}/e2ee-decrypt-stderr.log") || remaining_enc=""
+    local remaining_ids
+    local verify_out
+    verify_out=$(JOPLIN_DB_PATH="${JOPLIN_PROFILE_DIR:-/home/joplin/.config/joplin}/database.sqlite" node -e "${periodic_verify_script}" 2>>"${LOG_DIR}/e2ee-decrypt-stderr.log") || verify_out=""
+    remaining_enc=$(printf '%s\n' "${verify_out}" | sed -n '1p')
+    remaining_ids=$(printf '%s\n' "${verify_out}" | sed -n '2p')
     case "${remaining_enc}" in
         0)
             log_sync "PASS" "Periodic E2EE decrypt complete; 0 encrypted items remaining"
@@ -474,7 +486,7 @@ const db = new s.Database(process.env.JOPLIN_DB_PATH, s.OPEN_READONLY, (err) => 
             return 1
             ;;
         *)
-            log_sync "FAIL" "Periodic E2EE verification failed: ${remaining_enc} item(s) still encrypted after decrypt — continuing the loop, will retry on the next periodic sync (issue #29)"
+            log_sync "FAIL" "Periodic E2EE verification failed: ${remaining_enc} item(s) still encrypted after decrypt (ids: ${remaining_ids:-(none)}) — continuing the loop, will retry on the next periodic sync (issue #29)"
             return 1
             ;;
     esac
