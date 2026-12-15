@@ -164,6 +164,9 @@ export function applySpanEdits(
   newBody += originalBody.slice(cursor);
 
   const newLines = getBodyLines(newBody);
+  const oldLines = sorted.some((edit) => edit.newText.length === 0)
+    ? getBodyLines(originalBody)
+    : null;
   const changedSet = new Set<number>();
   let lineStart = Number.POSITIVE_INFINITY;
   let lineEnd = 0;
@@ -174,6 +177,20 @@ export function applySpanEdits(
       const line = lineNumberAtOffset(newLines, newBody.length, newStart);
       lineStart = Math.min(lineStart, line);
       lineEnd = Math.max(lineEnd, line);
+      if (oldLines) {
+        // Report the deletion-point line unless the deletion removes the line
+        // entirely (content plus its newline consumed, or last line with no
+        // newline); otherwise the line survives emptied or merged.
+        const oldLine = oldLines[lineNumberAtOffset(oldLines, originalBody.length, edit.start) - 1];
+        const wholeLineRemoved =
+          oldLine !== undefined &&
+          edit.start === oldLine.start &&
+          edit.end >= oldLine.end &&
+          (edit.end > oldLine.end || edit.end >= originalBody.length);
+        if (!wholeLineRemoved && newLines[line - 1] !== undefined) {
+          changedSet.add(line);
+        }
+      }
       return;
     }
 

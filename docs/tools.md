@@ -108,7 +108,7 @@ Matching and safety rules:
     "changed_lines": [{ "line": 2, "text": "new text" }, { "line": 3, "text": "next line" }]
   }
   ```
-  `line_start`/`line_end` are 1-based inclusive bounds in the new body (batch results report min/max across all replacements). `changed_lines` lists only the lines touched by replacement text; a deletion changes no line text, so `changed_lines` is `[]` and `line_end` collapses to `line_start` at the deletion point. `length_before`/`length_after` are raw body lengths in characters (including line-ending characters). `updated_time` is read back from the stored note.
+  `line_start`/`line_end` are 1-based inclusive bounds in the new body (batch results report min/max across all replacements). `changed_lines` lists the lines touched by replacement text; for a deletion, the line containing the deletion point is reported with its new text, unless the deletion removes that line entirely (then `changed_lines` is `[]` and `line_end` collapses to `line_start` at the deletion point, as before). `length_before`/`length_after` are raw body lengths in characters (including line-ending characters). `updated_time` is read back from the stored note.
 - **Errors.** Important failure messages: `old_text not found in note body`; `old_text occurs N times in note body; add surrounding context or set replace_all: true`; `replacements[i]: old_text occurs N times in note body; batch replacements require exactly one occurrence`; `replacements[i] and replacements[j] overlap in note body; no changes written`; `old_text equals new_text`.
 
 ## Optimistic concurrency (`expected_updated_time`)
