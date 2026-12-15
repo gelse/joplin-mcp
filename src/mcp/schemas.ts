@@ -195,6 +195,53 @@ export const ReadNoteLinesSchema = z.object({
     .describe('Output character cap (1-3500, default 3000)'),
 });
 
+// === read_note_section ===
+export const ReadNoteSectionSchema = z.object({
+  note_id: joplinId.describe('The ID of the note to read'),
+  section: z
+    .string()
+    .min(1)
+    .max(100)
+    .describe(
+      'Outline section path: "0" for the preamble, or a dot-separated heading path such as "2.1" (skipped heading levels are 0)',
+    ),
+  max_chars: z
+    .number()
+    .int()
+    .min(1)
+    .max(3500)
+    .optional()
+    .describe('Output character cap (1-3500, default 3000)'),
+});
+
+// === list_sections ===
+export const ListSectionsSchema = z.object({
+  note_id: joplinId.describe('The ID of the note to inspect'),
+  depth: z
+    .number()
+    .int()
+    .min(1)
+    .max(6)
+    .optional()
+    .describe(
+      'Maximum heading depth to list (1-6, evaluated on path component count; default all)',
+    ),
+});
+
+// === find_sections ===
+export const FindSectionsSchema = z.object({
+  note_id: joplinId.describe('The ID of the note to search'),
+  searchtext: z
+    .string()
+    .min(2)
+    .max(1000)
+    .describe('Plain substring to find in a section heading and its own text (2-1000 chars)'),
+  case_sensitive: z
+    .boolean()
+    .optional()
+    .describe('Match case-sensitively (default false, so matching is case-insensitive)'),
+});
+
 // === edit_folder ===
 export const EditFolderSchema = z.object({
   folder_id: joplinId.describe('The ID of the folder to edit'),

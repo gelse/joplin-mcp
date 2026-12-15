@@ -5,11 +5,24 @@ import type { Note, Folder, Tag, SearchResult } from '../api-types.js';
 import {
   alignLineEndings,
   applySpanEdits,
+  capLineBlocks,
   detectLineEnding,
   findOccurrences,
   getBodyLines,
+  type LineBlock,
+  type LineEntry,
   type SpanEdit,
 } from '../note-text.js';
+import {
+  findMatchingSections,
+  isValidSectionPath,
+  listOutlineSections,
+  parseOutline,
+  resolveSection,
+  type SectionSummary,
+} from '../markdown-outline.js';
+
+export type { LineBlock, LineEntry } from '../note-text.js';
 
 // =============================================================================
 // Result Types
@@ -18,15 +31,6 @@ import {
 export interface ReadMultinoteResult {
   notes: Note[];
   errors: { note_id: string; error: string }[];
-}
-
-export interface LineEntry {
-  line: number;
-  text: string;
-}
-
-export interface LineBlock {
-  lines: LineEntry[];
 }
 
 export interface ReplaceInNoteResult {
@@ -43,6 +47,23 @@ export interface ReadNoteLinesResult {
   total_lines: number;
   blocks: LineBlock[];
   next_start_line?: number;
+}
+
+export interface ReadNoteSectionResult {
+  section: string;
+  title: string;
+  updated_time: number;
+  total_lines: number;
+  line_start?: number;
+  line_end?: number;
+  blocks: LineBlock[];
+  next_start_line?: number;
+}
+
+export interface SectionListResult {
+  updated_time: number;
+  total_lines: number;
+  sections: SectionSummary[];
 }
 
 // =============================================================================
@@ -205,56 +226,92 @@ export const readNoteLines: ToolHandler<
     }
   }
 
-  const flat: { line: number; blockIndex: number }[] = [];
-  candidateBlocks.forEach((block, blockIndex) => {
-    for (const line of block) flat.push({ line, blockIndex });
-  });
-
-  const emittedFlat: { line: number; blockIndex: number }[] = [];
-  let budget = 0;
-  let firstOmittedIndex: number | undefined;
-
-  for (let i = 0; i < flat.length; i++) {
-    const item = flat[i];
-    const line = allLines[item.line - 1];
-    const cost = line.text.length + 1;
-    if (budget + cost > maxChars) {
-      if (emittedFlat.length === 0) {
-        // Soft cap: always emit the first candidate line so callers make progress.
-        emittedFlat.push(item);
-        firstOmittedIndex = i + 1 < flat.length ? i + 1 : undefined;
-      } else {
-        firstOmittedIndex = i;
-      }
-      break;
-    }
-    emittedFlat.push(item);
-    budget += cost;
-  }
-
-  const grouped: { blockIndex: number; lines: LineEntry[] }[] = [];
-  for (const item of emittedFlat) {
-    const line = allLines[item.line - 1];
-    const entry: LineEntry = { line: item.line, text: line.text };
-    const last = grouped[grouped.length - 1];
-    if (last && last.blockIndex === item.blockIndex) {
-      last.lines.push(entry);
-    } else {
-      grouped.push({ blockIndex: item.blockIndex, lines: [entry] });
-    }
-  }
-
+  const capped = capLineBlocks(allLines, candidateBlocks, maxChars);
   const result: ReadNoteLinesResult = {
     updated_time: note.updated_time,
     total_lines: totalLines,
-    blocks: grouped.map((group) => ({ lines: group.lines })),
+    blocks: capped.blocks,
   };
 
-  if (firstOmittedIndex !== undefined) {
-    result.next_start_line = flat[firstOmittedIndex].line;
+  if (capped.nextStartLine !== undefined) {
+    result.next_start_line = capped.nextStartLine;
   }
 
   return result;
+};
+
+export const readNoteSection: ToolHandler<
+  { note_id: string; section: string; max_chars?: number },
+  ReadNoteSectionResult
+> = async (input, ctx) => {
+  if (!isValidSectionPath(input.section)) {
+    throw new Error(
+      `Invalid section path "${input.section}": expected "0" or up to 6 dot-separated non-negative integers without leading zeros (for example "2.1" or "1.0.1")`,
+    );
+  }
+
+  const note = await ctx.client.getNote(input.note_id, ['id', 'body', 'updated_time']);
+  const parsed = parseOutline(note.body ?? '');
+  const target = resolveSection(parsed, input.section);
+  if (!target) {
+    throw new Error(`Section not found: "${input.section}"`);
+  }
+
+  const maxChars = input.max_chars ?? 3000;
+  const hasLines = target.endLine >= target.startLine;
+  const candidateBlocks: number[][] = [];
+  if (hasLines) {
+    const block: number[] = [];
+    for (let line = target.startLine; line <= target.endLine; line++) block.push(line);
+    candidateBlocks.push(block);
+  }
+
+  const capped = capLineBlocks(parsed.lines, candidateBlocks, maxChars);
+  const result: ReadNoteSectionResult = {
+    section: target.path,
+    title: target.title,
+    updated_time: note.updated_time,
+    total_lines: parsed.lines.length,
+    ...(hasLines ? { line_start: target.startLine, line_end: target.endLine } : {}),
+    blocks: capped.blocks,
+  };
+
+  if (capped.nextStartLine !== undefined) {
+    result.next_start_line = capped.nextStartLine;
+  }
+
+  return result;
+};
+
+export const listSections: ToolHandler<
+  { note_id: string; depth?: number },
+  SectionListResult
+> = async (input, ctx) => {
+  const note = await ctx.client.getNote(input.note_id, ['id', 'body', 'updated_time']);
+  const parsed = parseOutline(note.body ?? '');
+  return {
+    updated_time: note.updated_time,
+    total_lines: parsed.lines.length,
+    sections: listOutlineSections(parsed, input.depth),
+  };
+};
+
+export const findSections: ToolHandler<
+  { note_id: string; searchtext: string; case_sensitive?: boolean },
+  SectionListResult
+> = async (input, ctx) => {
+  const note = await ctx.client.getNote(input.note_id, ['id', 'body', 'updated_time']);
+  const parsed = parseOutline(note.body ?? '');
+  const matches = findMatchingSections(parsed, input.searchtext, input.case_sensitive ?? false);
+  return {
+    updated_time: note.updated_time,
+    total_lines: parsed.lines.length,
+    sections: matches.map((section) => ({
+      path: section.path,
+      title: section.title,
+      line: section.line,
+    })),
+  };
 };
 
 // =============================================================================
