@@ -133,6 +133,60 @@ describe('replaceInNote', () => {
     expect(result.changed_lines).toEqual([]);
   });
 
+  it('reports the deletion-point line for a partial mid-line deletion', async () => {
+    const context = createContext();
+    const body = 'hello world\nsecond line';
+    const expected = 'hello \nsecond line';
+    mockReads(context, { body, updated_time: 2000 }, { body: expected, updated_time: 3000 });
+    context.client.updateNote.mockResolvedValue({});
+
+    const result = await replaceInNote(
+      { note_id: 'note1', old_text: 'world', new_text: '' },
+      context.ctx,
+    );
+
+    expect(context.client.updateNote).toHaveBeenCalledWith('note1', { body: expected });
+    expect(result.line_start).toBe(1);
+    expect(result.line_end).toBe(1);
+    expect(result.changed_lines).toEqual([{ line: 1, text: 'hello ' }]);
+  });
+
+  it('reports an emptied line when a content-only deletion leaves an empty line', async () => {
+    const context = createContext();
+    const body = 'a\nb\nc';
+    const expected = 'a\n\nc';
+    mockReads(context, { body, updated_time: 2000 }, { body: expected, updated_time: 3000 });
+    context.client.updateNote.mockResolvedValue({});
+
+    const result = await replaceInNote(
+      { note_id: 'note1', old_text: 'b', new_text: '' },
+      context.ctx,
+    );
+
+    expect(context.client.updateNote).toHaveBeenCalledWith('note1', { body: expected });
+    expect(result.line_start).toBe(2);
+    expect(result.line_end).toBe(2);
+    expect(result.changed_lines).toEqual([{ line: 2, text: '' }]);
+  });
+
+  it('reports the merged line when a deletion removes the only newline', async () => {
+    const context = createContext();
+    const body = 'ab\ncd';
+    const expected = 'abcd';
+    mockReads(context, { body, updated_time: 2000 }, { body: expected, updated_time: 3000 });
+    context.client.updateNote.mockResolvedValue({});
+
+    const result = await replaceInNote(
+      { note_id: 'note1', old_text: '\n', new_text: '' },
+      context.ctx,
+    );
+
+    expect(context.client.updateNote).toHaveBeenCalledWith('note1', { body: expected });
+    expect(result.line_start).toBe(1);
+    expect(result.line_end).toBe(1);
+    expect(result.changed_lines).toEqual([{ line: 1, text: 'abcd' }]);
+  });
+
   it('rejects when old_text is absent without writing', async () => {
     const context = createContext();
     context.client.getNote.mockResolvedValue(noteWith('hello world', 2000));
@@ -208,6 +262,33 @@ describe('replaceInNote', () => {
     expect(result.changed_lines).toEqual([
       { line: 1, text: 'ONE' },
       { line: 4, text: 'FOUR' },
+    ]);
+  });
+
+  it('batch reports both the deletion-point line and the replacement line', async () => {
+    const context = createContext();
+    const body = 'hello world\nsecond line\nthird line';
+    const expected = 'hello \nsecond line\nTHIRD line';
+    mockReads(context, { body, updated_time: 2000 }, { body: expected, updated_time: 3000 });
+    context.client.updateNote.mockResolvedValue({});
+
+    const result = await replaceInNote(
+      {
+        note_id: 'note1',
+        replacements: [
+          { old_text: 'world', new_text: '' },
+          { old_text: 'third', new_text: 'THIRD' },
+        ],
+      },
+      context.ctx,
+    );
+
+    expect(context.client.updateNote).toHaveBeenCalledWith('note1', { body: expected });
+    expect(result.line_start).toBe(1);
+    expect(result.line_end).toBe(3);
+    expect(result.changed_lines).toEqual([
+      { line: 1, text: 'hello ' },
+      { line: 3, text: 'THIRD line' },
     ]);
   });
 

@@ -162,6 +162,44 @@ describe('applySpanEdits', () => {
     expect(outcome.lineEnd).toBe(1);
   });
 
+  it('reports the deletion-point line for a partial mid-line deletion', () => {
+    const outcome = applySpanEdits('hello world\nsecond line', [{ start: 6, end: 11, newText: '' }]);
+    expect(outcome.body).toBe('hello \nsecond line');
+    expect(outcome.lineStart).toBe(1);
+    expect(outcome.lineEnd).toBe(1);
+    expect(outcome.changedLines).toEqual([{ line: 1, text: 'hello ' }]);
+  });
+
+  it('reports an emptied line when a content-only deletion leaves an empty line', () => {
+    const outcome = applySpanEdits('a\nb\nc', [{ start: 2, end: 3, newText: '' }]);
+    expect(outcome.body).toBe('a\n\nc');
+    expect(outcome.lineStart).toBe(2);
+    expect(outcome.lineEnd).toBe(2);
+    expect(outcome.changedLines).toEqual([{ line: 2, text: '' }]);
+  });
+
+  it('reports the merged line when a deletion removes the only newline', () => {
+    const outcome = applySpanEdits('ab\ncd', [{ start: 2, end: 3, newText: '' }]);
+    expect(outcome.body).toBe('abcd');
+    expect(outcome.lineStart).toBe(1);
+    expect(outcome.lineEnd).toBe(1);
+    expect(outcome.changedLines).toEqual([{ line: 1, text: 'abcd' }]);
+  });
+
+  it('reports both the deletion-point line and the replacement line for a mixed batch', () => {
+    const outcome = applySpanEdits('hello world\nsecond line\nthird line', [
+      { start: 6, end: 11, newText: '' },
+      { start: 24, end: 29, newText: 'THIRD' },
+    ]);
+    expect(outcome.body).toBe('hello \nsecond line\nTHIRD line');
+    expect(outcome.lineStart).toBe(1);
+    expect(outcome.lineEnd).toBe(3);
+    expect(outcome.changedLines).toEqual([
+      { line: 1, text: 'hello ' },
+      { line: 3, text: 'THIRD line' },
+    ]);
+  });
+
   it('reports min/max bounds and sparse changed lines for batch edits', () => {
     const outcome = applySpanEdits('one\ntwo\nthree\nfour', [
       { start: 0, end: 3, newText: 'ONE' },
