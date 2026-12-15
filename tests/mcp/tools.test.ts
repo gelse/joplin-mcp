@@ -615,6 +615,40 @@ describe('editNote', () => {
       'Update failed',
     );
   });
+
+  it('does not read the note when expected_updated_time is omitted', async () => {
+    const context = createContext();
+    context.client.updateNote.mockResolvedValue(sampleNote);
+
+    await editNote({ note_id: 'n1', title: 'Updated' }, context);
+
+    expect(context.client.getNote).not.toHaveBeenCalled();
+  });
+
+  it('proceeds when expected_updated_time matches and omits the guard from the payload', async () => {
+    const context = createContext();
+    context.client.getNote.mockResolvedValue({ ...sampleNote, updated_time: 2000 });
+    context.client.updateNote.mockResolvedValue(sampleNote);
+
+    await editNote({ note_id: 'n1', title: 'Updated', expected_updated_time: 2000 }, context);
+
+    expect(context.client.getNote).toHaveBeenCalledWith('n1', ['id', 'updated_time']);
+    expect(context.client.updateNote).toHaveBeenCalledWith('n1', { title: 'Updated' });
+    expect(context.syncManager.triggerSync).toHaveBeenCalledWith('edit_note');
+  });
+
+  it('rejects on expected_updated_time mismatch without writing or syncing', async () => {
+    const context = createContext();
+    context.client.getNote.mockResolvedValue({ ...sampleNote, updated_time: 2001 });
+
+    await expect(
+      editNote({ note_id: 'n1', title: 'Updated', expected_updated_time: 2000 }, context),
+    ).rejects.toThrow(
+      'expected_updated_time mismatch: note updated_time is 2001, expected 2000; no changes written',
+    );
+    expect(context.client.updateNote).not.toHaveBeenCalled();
+    expect(context.syncManager.triggerSync).not.toHaveBeenCalled();
+  });
 });
 
 describe('editFolder', () => {

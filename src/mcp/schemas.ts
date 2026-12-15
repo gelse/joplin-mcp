@@ -105,6 +105,94 @@ export const EditNoteSchema = z.object({
   source_url: z.string().url().optional(),
   is_todo: booleanNum,
   todo_due: z.number().optional(),
+  expected_updated_time: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Optional optimistic-concurrency guard: refuse to write unless the note updated_time matches',
+    ),
+});
+
+// === replace_in_note ===
+const ReplacePairSchema = z.object({
+  old_text: z.string().min(1).max(1_000_000),
+  new_text: z.string().max(1_000_000),
+});
+
+export const ReplaceInNoteSchema = z.object({
+  note_id: joplinId.describe('The ID of the note to edit'),
+  old_text: z
+    .string()
+    .min(1)
+    .max(1_000_000)
+    .optional()
+    .describe('Exact text to find (pair mode); must occur exactly once unless replace_all is true'),
+  new_text: z
+    .string()
+    .max(1_000_000)
+    .optional()
+    .describe('Replacement text for old_text (pair mode); empty string deletes'),
+  replacements: z
+    .array(ReplacePairSchema)
+    .min(1)
+    .max(50)
+    .optional()
+    .describe(
+      'Batch mode: 1-50 { old_text, new_text } pairs applied all-or-nothing; each old_text must occur exactly once and matches must not overlap',
+    ),
+  replace_all: z
+    .boolean()
+    .optional()
+    .describe(
+      'Pair mode only: replace every occurrence of old_text instead of requiring exactly one',
+    ),
+  expected_updated_time: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Optional optimistic-concurrency guard: refuse to write unless the note updated_time matches',
+    ),
+});
+
+// === read_note_lines ===
+export const ReadNoteLinesSchema = z.object({
+  note_id: joplinId.describe('The ID of the note to read'),
+  start_line: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe('First line to read (1-based, inclusive; default 1)'),
+  end_line: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe('Last line to read (1-based, inclusive; default end of note)'),
+  pattern: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Optional substring; only matching lines (with context) are returned'),
+  ignore_case: z.boolean().optional().describe('Case-insensitive pattern matching (default false)'),
+  around: z
+    .number()
+    .int()
+    .min(0)
+    .max(50)
+    .optional()
+    .describe('Context lines around each pattern match (0-50, default 0)'),
+  max_chars: z
+    .number()
+    .int()
+    .min(1)
+    .max(3500)
+    .optional()
+    .describe('Output character cap (1-3500, default 3000)'),
 });
 
 // === edit_folder ===

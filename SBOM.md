@@ -11,7 +11,7 @@
 
 ## 1. Project Overview
 
-This project provides an MCP (Model Context Protocol) server that wraps the Joplin Data API, exposing 17 tools for note management. As of August 2026, it uses a **single-container architecture** for production Docker deployments:
+This project provides an MCP (Model Context Protocol) server that wraps the Joplin Data API, exposing 19 tools for note management. As of August 2026, it uses a **single-container architecture** for production Docker deployments:
 
 - **`joplin-mcp`**: A single combined container that runs the Joplin CLI + Data API (loopback-only on `127.0.0.1:41184`), a bash periodic-sync loop, and the Node.js MCP HTTP server (port 3000). The entrypoint manages graceful shutdown, SIGTERM handling, and child process lifecycle.
 
@@ -446,7 +446,7 @@ No transitive dependencies (self-contained).
 **Dockerfile**: [`Dockerfile.combined`](Dockerfile.combined)
 **Entrypoint**: [`entrypoint-combined.sh`](entrypoint-combined.sh)
 **Entry point**: [`src/mcp/entry.ts`](src/mcp/entry.ts) (compiled to `dist/mcp/entry.js`)
-**Role**: Combined container — Joplin CLI + Data API (loopback-only) + bash sync scheduler + MCP HTTP server (17 tools via StreamableHTTP transport)
+**Role**: Combined container — Joplin CLI + Data API (loopback-only) + bash sync scheduler + MCP HTTP server (19 tools via StreamableHTTP transport)
 
 #### System Packages (apt-get)
 
@@ -619,7 +619,7 @@ When connecting over stdio, the MCP client communicates directly with the server
 | Minimal base image        | `node:22-bookworm-slim` — reduced attack surface                                                   |
 | Loopback-only Data API    | Data API binds to `127.0.0.1:41184` inside the container; not published to host or Docker network  |
 | Published port            | Only port 3000 (MCP) is mapped to the host, bound to `127.0.0.1`                                   |
-| Input validation          | All 17 MCP tools use Zod schemas for input validation                                              |
+| Input validation          | All 19 MCP tools use Zod schemas for input validation                                              |
 | ID sanitization           | [`validateId()`](src/data-client.ts:59) rejects non-alphanumeric IDs                               |
 | CLI argument sanitization | [`validateArgs()`](src/cli-executor.ts:65) blocks shell metacharacters (`;`, `                     | `, `&`, `$`, `` ` ``, `(`, `)`) |
 | Token management          | Auto-extraction from Joplin CLI config in entrypoint-combined.sh; auto-refresh on expiry           |
