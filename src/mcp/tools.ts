@@ -2,6 +2,14 @@ import type { JoplinDataClient } from '../data-client.js';
 import type { Logger } from '../logger.js';
 import type { SyncManager } from '../sync-manager.js';
 import type { Note, Folder, Tag, SearchResult } from '../api-types.js';
+import {
+  alignLineEndings,
+  applySpanEdits,
+  detectLineEnding,
+  findOccurrences,
+  getBodyLines,
+  type SpanEdit,
+} from '../note-text.js';
 
 // =============================================================================
 // Result Types
@@ -10,6 +18,31 @@ import type { Note, Folder, Tag, SearchResult } from '../api-types.js';
 export interface ReadMultinoteResult {
   notes: Note[];
   errors: { note_id: string; error: string }[];
+}
+
+export interface LineEntry {
+  line: number;
+  text: string;
+}
+
+export interface LineBlock {
+  lines: LineEntry[];
+}
+
+export interface ReplaceInNoteResult {
+  updated_time: number;
+  line_start: number;
+  line_end: number;
+  length_before: number;
+  length_after: number;
+  changed_lines: LineEntry[];
+}
+
+export interface ReadNoteLinesResult {
+  updated_time: number;
+  total_lines: number;
+  blocks: LineBlock[];
+  next_start_line?: number;
 }
 
 // =============================================================================
@@ -97,6 +130,130 @@ export const readTags: ToolHandler<{ note_id: string }, Tag[]> = async (input, c
   return result.items;
 };
 
+export const readNoteLines: ToolHandler<
+  {
+    note_id: string;
+    start_line?: number;
+    end_line?: number;
+    pattern?: string;
+    ignore_case?: boolean;
+    around?: number;
+    max_chars?: number;
+  },
+  ReadNoteLinesResult
+> = async (input, ctx) => {
+  if (
+    input.start_line !== undefined &&
+    input.end_line !== undefined &&
+    input.end_line < input.start_line
+  ) {
+    throw new Error('end_line must be greater than or equal to start_line');
+  }
+
+  const note = await ctx.client.getNote(input.note_id, ['id', 'body', 'updated_time']);
+  const body = note.body ?? '';
+  const allLines = getBodyLines(body);
+  const totalLines = allLines.length;
+  const maxChars = input.max_chars ?? 3000;
+
+  const candidateBlocks: number[][] = [];
+
+  if (input.pattern !== undefined) {
+    const rangeStart = input.start_line ?? 1;
+    const rangeEnd = Math.min(input.end_line ?? totalLines, totalLines);
+    if (totalLines > 0 && rangeStart <= rangeEnd) {
+      const needle = input.ignore_case ? input.pattern.toLowerCase() : input.pattern;
+      const matches: number[] = [];
+      for (const line of allLines) {
+        if (line.number < rangeStart || line.number > rangeEnd) continue;
+        const text = input.ignore_case ? line.text.toLowerCase() : line.text;
+        if (text.includes(needle)) matches.push(line.number);
+      }
+
+      const around = input.around ?? 0;
+      const intervals = matches.map(
+        (n): [number, number] => [
+          Math.max(rangeStart, n - around),
+          Math.min(rangeEnd, n + around),
+        ],
+      );
+      const merged: [number, number][] = [];
+      for (const [start, end] of intervals) {
+        const last = merged[merged.length - 1];
+        if (last && start <= last[1] + 1) {
+          last[1] = Math.max(last[1], end);
+        } else {
+          merged.push([start, end]);
+        }
+      }
+      for (const [start, end] of merged) {
+        const block: number[] = [];
+        for (let n = start; n <= end; n++) block.push(n);
+        candidateBlocks.push(block);
+      }
+    }
+  } else {
+    const rangeStart = input.start_line ?? 1;
+    const rangeEnd = Math.min(input.end_line ?? totalLines, totalLines);
+    if (totalLines > 0 && rangeStart <= rangeEnd) {
+      const block: number[] = [];
+      for (let n = rangeStart; n <= rangeEnd; n++) block.push(n);
+      candidateBlocks.push(block);
+    }
+  }
+
+  const flat: { line: number; blockIndex: number }[] = [];
+  candidateBlocks.forEach((block, blockIndex) => {
+    for (const line of block) flat.push({ line, blockIndex });
+  });
+
+  const emittedFlat: { line: number; blockIndex: number }[] = [];
+  let budget = 0;
+  let firstOmittedIndex: number | undefined;
+
+  for (let i = 0; i < flat.length; i++) {
+    const item = flat[i];
+    const line = allLines[item.line - 1];
+    const cost = line.text.length + 1;
+    if (budget + cost > maxChars) {
+      if (emittedFlat.length === 0) {
+        // Soft cap: always emit the first candidate line so callers make progress.
+        emittedFlat.push(item);
+        firstOmittedIndex = i + 1 < flat.length ? i + 1 : undefined;
+      } else {
+        firstOmittedIndex = i;
+      }
+      break;
+    }
+    emittedFlat.push(item);
+    budget += cost;
+  }
+
+  const grouped: { blockIndex: number; lines: LineEntry[] }[] = [];
+  for (const item of emittedFlat) {
+    const line = allLines[item.line - 1];
+    const entry: LineEntry = { line: item.line, text: line.text };
+    const last = grouped[grouped.length - 1];
+    if (last && last.blockIndex === item.blockIndex) {
+      last.lines.push(entry);
+    } else {
+      grouped.push({ blockIndex: item.blockIndex, lines: [entry] });
+    }
+  }
+
+  const result: ReadNoteLinesResult = {
+    updated_time: note.updated_time,
+    total_lines: totalLines,
+    blocks: grouped.map((group) => ({ lines: group.lines })),
+  };
+
+  if (firstOmittedIndex !== undefined) {
+    result.next_start_line = flat[firstOmittedIndex].line;
+  }
+
+  return result;
+};
+
 // =============================================================================
 // Write Tools (trigger sync after write)
 // =============================================================================
@@ -149,16 +306,158 @@ export const editNote: ToolHandler<
     source_url?: string;
     is_todo?: boolean | number;
     todo_due?: number;
+    expected_updated_time?: number;
   },
   Note
 > = async (input, ctx) => {
-  const { note_id, ...rest } = input;
+  const { note_id, expected_updated_time, ...rest } = input;
+  if (expected_updated_time !== undefined) {
+    const current = await ctx.client.getNote(note_id, ['id', 'updated_time']);
+    if (current.updated_time !== expected_updated_time) {
+      throw new Error(
+        `expected_updated_time mismatch: note updated_time is ${current.updated_time}, expected ${expected_updated_time}; no changes written`,
+      );
+    }
+  }
   const note = await ctx.client.updateNote(note_id, {
     ...rest,
     is_todo: typeof rest.is_todo === 'boolean' ? (rest.is_todo ? 1 : 0) : rest.is_todo,
   });
   if (ctx.syncManager) await ctx.syncManager.triggerSync('edit_note');
   return note;
+};
+
+export const replaceInNote: ToolHandler<
+  {
+    note_id: string;
+    old_text?: string;
+    new_text?: string;
+    replacements?: { old_text: string; new_text: string }[];
+    replace_all?: boolean;
+    expected_updated_time?: number;
+  },
+  ReplaceInNoteResult
+>= async (input, ctx) => {
+  const hasPairFields = input.old_text !== undefined || input.new_text !== undefined;
+  const hasBatch = input.replacements !== undefined;
+
+  if (hasPairFields && hasBatch) {
+    throw new Error('Provide either old_text/new_text or replacements, not both');
+  }
+  if (!hasPairFields && !hasBatch) {
+    throw new Error('Provide either old_text/new_text or replacements');
+  }
+  if (hasBatch && input.replace_all === true) {
+    throw new Error('replace_all cannot be used with replacements');
+  }
+  if (hasPairFields && (input.old_text === undefined || input.new_text === undefined)) {
+    throw new Error('old_text and new_text must both be provided');
+  }
+
+  const note = await ctx.client.getNote(input.note_id, ['id', 'body', 'updated_time']);
+
+  if (
+    input.expected_updated_time !== undefined &&
+    note.updated_time !== input.expected_updated_time
+  ) {
+    throw new Error(
+      `expected_updated_time mismatch: note updated_time is ${note.updated_time}, expected ${input.expected_updated_time}; no changes written`,
+    );
+  }
+
+  const originalBody = note.body ?? '';
+  const style = detectLineEnding(originalBody);
+
+  const pairs: { oldText: string; newText: string }[] = [];
+  if (hasBatch && input.replacements) {
+    input.replacements.forEach((replacement, index) => {
+      const oldText = alignLineEndings(replacement.old_text, style);
+      const newText = alignLineEndings(replacement.new_text, style);
+      if (oldText === newText) {
+        throw new Error(`replacements[${index}]: old_text equals new_text`);
+      }
+      pairs.push({ oldText, newText });
+    });
+  } else {
+    const oldText = alignLineEndings(input.old_text as string, style);
+    const newText = alignLineEndings(input.new_text as string, style);
+    if (oldText === newText) {
+      throw new Error('old_text equals new_text');
+    }
+    pairs.push({ oldText, newText });
+  }
+
+  const edits: SpanEdit[] = [];
+
+  if (hasBatch) {
+    const spans: { start: number; end: number; newText: string; index: number }[] = [];
+    pairs.forEach((pair, index) => {
+      const positions = findOccurrences(originalBody, pair.oldText);
+      if (positions.length === 0) {
+        throw new Error(`replacements[${index}]: old_text not found in note body`);
+      }
+      if (positions.length > 1) {
+        throw new Error(
+          `replacements[${index}]: old_text occurs ${positions.length} times in note body; batch replacements require exactly one occurrence`,
+        );
+      }
+      spans.push({
+        start: positions[0],
+        end: positions[0] + pair.oldText.length,
+        newText: pair.newText,
+        index,
+      });
+    });
+
+    spans.sort((a, b) => a.start - b.start);
+    for (let i = 1; i < spans.length; i++) {
+      if (spans[i].start < spans[i - 1].end) {
+        throw new Error(
+          `replacements[${spans[i - 1].index}] and replacements[${spans[i].index}] overlap in note body; no changes written`,
+        );
+      }
+    }
+
+    for (const span of spans) {
+      edits.push({ start: span.start, end: span.end, newText: span.newText });
+    }
+  } else {
+    const pair = pairs[0];
+    const positions = findOccurrences(originalBody, pair.oldText);
+    if (positions.length === 0) {
+      throw new Error('old_text not found in note body');
+    }
+    if (positions.length > 1 && input.replace_all !== true) {
+      throw new Error(
+        `old_text occurs ${positions.length} times in note body; add surrounding context or set replace_all: true`,
+      );
+    }
+    for (const position of positions) {
+      edits.push({ start: position, end: position + pair.oldText.length, newText: pair.newText });
+    }
+  }
+
+  const outcome = applySpanEdits(originalBody, edits);
+
+  await ctx.client.updateNote(input.note_id, { body: outcome.body });
+
+  const stored = await ctx.client.getNote(input.note_id, ['id', 'body', 'updated_time']);
+  if ((stored.body ?? '') !== outcome.body) {
+    throw new Error(
+      're-read verification failed: stored body does not match expected body; the note may have been modified concurrently',
+    );
+  }
+
+  if (ctx.syncManager) await ctx.syncManager.triggerSync('replace_in_note');
+
+  return {
+    updated_time: stored.updated_time,
+    line_start: outcome.lineStart,
+    line_end: outcome.lineEnd,
+    length_before: originalBody.length,
+    length_after: outcome.body.length,
+    changed_lines: outcome.changedLines,
+  };
 };
 
 export const editFolder: ToolHandler<

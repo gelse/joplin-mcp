@@ -2,7 +2,7 @@
 
 ## Identity
 - **Name**: `joplin-api-mcp` (npm: `joplin-api-mcp`)
-- **Purpose**: MCP server exposing Joplin note-taking (notes, folders, tags, search, sync) to AI assistants via 17 tools over StreamableHTTP transport.
+- **Purpose**: MCP server exposing Joplin note-taking (notes, folders, tags, search, sync) to AI assistants via 19 tools over StreamableHTTP transport.
 - **License**: MIT
 - **Node**: `>=22.0.0`, ESM (`"type": "module"`)
 - **Lang**: TypeScript 5.7, compiled via `tsc -p tsconfig.build.json`
@@ -40,29 +40,32 @@
 | `src/sync-manager.ts` | `SyncManager` — serialized sync queue (`triggerSync`), periodic timer, status: idle/syncing/error; **NOT used in the combined container** |
 | `src/mcp/entry.ts` | MCP server entrypoint: parseConfig → createLogger → `JoplinDataClient(joplinCoreUrl, token, logger)` → ping → `new ToolRegistry()` → `startMCPHttpServer()` |
 | `src/mcp/server.ts` | MCP server factory: `createMCPServer()` registers tools, `startMCPServer()` (stdio), `startMCPHttpServer()` (HTTP + `/health` endpoint) |
-| `src/mcp/tool-registry.ts` | `ToolRegistry` — static `TOOLS` record of 17 `RegisteredTool`; `executeTool(name,input,ctx)` does Zod parse → handler |
-| `src/mcp/tools.ts` | 17 `ToolHandler` functions; write tools call `ctx.syncManager?.triggerSync()` (no-op when omitted); `ToolContext = { client, syncManager?, logger }` |
-| `src/mcp/schemas.ts` | 17 Zod schemas; `joplinId = /^[0-9a-f]{32}$/`; `booleanNum = z.union([boolean, number→bool])`; `extractSchemaShape()` helper |
+| `src/mcp/tool-registry.ts` | `ToolRegistry` — static `TOOLS` record of 19 `RegisteredTool`; `executeTool(name,input,ctx)` does Zod parse → handler |
+| `src/mcp/tools.ts` | 19 `ToolHandler` functions; write tools call `ctx.syncManager?.triggerSync()` (no-op when omitted); `ToolContext = { client, syncManager?, logger }` |
+| `src/mcp/schemas.ts` | 19 Zod schemas; `joplinId = /^[0-9a-f]{32}$/`; `booleanNum = z.union([boolean, number→bool])`; `extractSchemaShape()` helper |
+| `src/note-text.ts` | Pure text helpers: `detectLineEnding`, `alignLineEndings`, `getBodyLines` (POSIX), `findOccurrences`, `lineNumberAtOffset`, `applySpanEdits` |
 
-## 17 MCP Tools
+## 19 MCP Tools
 
-### Read (7)
+### Read (8)
 | Tool | Input | Output | Handler |
 |------|-------|--------|---------|
 | `list_notebooks` | `{}` | `Folder[]` | `client.getAllFolders()` |
 | `list_notes` | `{limit?(1-100), page?(≥1)}` | `{items:Note[], has_more}` | `client.listNotes(limit,page,fields)` |
 | `search_notes` | `{query(1-1000), type?}` | `SearchResult[]` | `client.search({query,type})` |
 | `read_note` | `{note_id}` | `Note` | `client.getNote(id)` |
+| `read_note_lines` | `{note_id,start_line?,end_line?,pattern?,ignore_case?,around?,max_chars?}` | `{updated_time,total_lines,blocks,next_start_line?}` | `client.getNote(id)` + POSIX line/pattern helpers (no sync) |
 | `read_notebook` | `{notebook_id}` | `Folder` | `client.getFolder(id)` |
 | `read_multinote` | `{note_ids[]}` | `{notes:Note[], errors[]}` | `Promise.allSettled` |
 | `read_tags` | `{note_id}` | `Tag[]` | `client.getNoteTags(id)` |
 
-### Write (7, all trigger sync if syncManager present)
+### Write (8, all trigger sync if syncManager present)
 | Tool | Input | Output |
 |------|-------|--------|
 | `create_note` | `{title,parent_id?,body?,author?,source_url?,is_todo?,todo_due?}` | `Note` |
 | `create_folder` | `{title,parent_id?,icon?}` | `Folder` |
-| `edit_note` | `{note_id, title?,parent_id?,body?,...}` | `Note` |
+| `edit_note` | `{note_id, title?,parent_id?,body?,...,expected_updated_time?}` | `Note` |
+| `replace_in_note` | `{note_id, old_text/new_text | replacements[1-50], replace_all?, expected_updated_time?}` | `{updated_time,line_start,line_end,length_before,length_after,changed_lines}` |
 | `edit_folder` | `{folder_id, title?,parent_id?,icon?}` | `Folder` |
 | `create_tag` | `{title(1-200)}` | `Tag` |
 | `tag_note` | `{note_id, tag_id}` | `NoteTag` |

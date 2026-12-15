@@ -4,7 +4,7 @@ Reader: an MCP client integrator wiring AI assistants to this server — which t
 
 ## Tool overview
 
-The server exposes 17 tools, registered in [`src/mcp/tool-registry.ts:50-154`](src/mcp/tool-registry.ts:50):
+The server exposes 19 tools, registered in [`src/mcp/tool-registry.ts:54-173`](src/mcp/tool-registry.ts:54):
 
 | Tool             | Description                                    | Writes? |
 | ---------------- | ---------------------------------------------- | ------- |
@@ -12,12 +12,14 @@ The server exposes 17 tools, registered in [`src/mcp/tool-registry.ts:50-154`](s
 | `list_notes`     | List notes with pagination and metadata fields | No      |
 | `search_notes`   | Search notes, folders, and tags                | No      |
 | `read_note`      | Read a single note by ID                       | No      |
+| `read_note_lines` | Read a note as numbered lines or matching blocks | No      |
 | `read_notebook`  | Read a single notebook by ID                   | No      |
 | `read_multinote` | Read multiple notes by IDs                     | No      |
 | `read_tags`      | Get tags for a note                            | No      |
 | `create_note`    | Create a new note                              | **Yes** |
 | `create_folder`  | Create a new notebook                          | **Yes** |
 | `edit_note`      | Edit an existing note                          | **Yes** |
+| `replace_in_note` | Replace exact text in a note body              | **Yes** |
 | `edit_folder`    | Edit an existing folder                        | **Yes** |
 | `create_tag`     | Create a new tag                               | **Yes** |
 | `tag_note`       | Apply a tag to a note                          | **Yes** |
@@ -36,6 +38,7 @@ All input is validated with [Zod](https://zod.dev/) schemas ([`src/mcp/schemas.t
 | `list_notes`     | `{ limit?: number (1–100), page?: number (≥1) }`                       | `{ items: Note[], has_more: boolean }`            |
 | `search_notes`   | `{ query: string (1–1000 chars), type?: "note" \| "folder" \| "tag" }` | `SearchResult[]`                                  |
 | `read_note`      | `{ note_id: string (32-char hex) }`                                    | `Note`                                            |
+| `read_note_lines` | `{ note_id, start_line?, end_line?, pattern?, ignore_case?, around?, max_chars? }` | `{ updated_time, total_lines, blocks: { lines: { line, text }[] }[], next_start_line? }` |
 | `read_notebook`  | `{ notebook_id: string (32-char hex) }`                                | `Folder`                                          |
 | `read_multinote` | `{ note_ids: string[] (array of 32-char hex IDs) }`                    | `{ notes: Note[], errors: { note_id, error }[] }` |
 | `read_tags`      | `{ note_id: string (32-char hex) }`                                    | `Tag[]`                                           |
@@ -44,13 +47,35 @@ All input is validated with [Zod](https://zod.dev/) schemas ([`src/mcp/schemas.t
 
 `search_notes` returns empty results for notes created or edited through the Data API: Joplin's `/search` endpoint reads a SQLite full-text-search index that the headless CLI (`joplin server start`) does not build or update. Such notes remain readable via `list_notes`/`read_note` but are not findable through `search_notes`. This is a known upstream issue: [laurent22/joplin#11631](https://github.com/laurent22/joplin/issues/11631). Until it is resolved, locate recently-written notes with `list_notes` and filter client-side.
 
+### `read_note_lines`
+
+Reads a note body as numbered lines without returning the whole body. Output is structured:
+
+```json
+{
+  "updated_time": 1700000000000,
+  "total_lines": 3,
+  "blocks": [{ "lines": [{ "line": 1, "text": "first" }, { "line": 2, "text": "second" }] }],
+  "next_start_line": 3
+}
+```
+
+Rules and edge cases:
+
+- **Line model (POSIX)**: lines split on `\n`; a trailing newline is a terminator and does **not** create an extra empty line (`"a\nb\n"` is 2 lines, `"a\n\n"` is 2 lines, `""` is 0 lines). A trailing `\r` (CRLF) is stripped from each line's `text` for display and pattern matching.
+- **Range mode** (default, no `pattern`): `start_line` and `end_line` are 1-based and inclusive; `start_line` defaults to 1 and `end_line` defaults to `total_lines`. `end_line` beyond the note is clamped. `start_line` beyond `total_lines` returns `blocks: []` (not an error). `start_line > end_line` is rejected. A valid range is returned as a single block with absolute line numbers.
+- **Pattern mode** (`pattern` non-empty): substring match per line only — matches never span lines. `ignore_case` defaults to `false`. `around` (0–50, default 0) adds that many context lines before/after each match, clipped to the note bounds and, when supplied, to `start_line`/`end_line`; matching is restricted to that range while returned line numbers stay absolute. Matches are sorted, expanded by `around`, and overlapping or adjacent ranges are merged into one block. No matches returns `blocks: []`. There is no `--` separator sentinel.
+- **Truncation**: `max_chars` defaults to 3000 and accepts 1–3500. The budget counts `text.length + 1` per emitted line (the `+1` accounts for the line break). Lines are emitted in order until the next would exceed the budget; if no line has been emitted yet and the first candidate alone exceeds `max_chars`, that first line is emitted alone (soft cap) so callers can make progress. When lines are omitted, `next_start_line` is the 1-based line number of the first omitted candidate (use it as the next `start_line`); `next_start_line` is omitted when nothing was truncated.
+- `read_note_lines` does not trigger sync.
+
 ## Write tools
 
 | Tool            | Input                                                                                                                                                                          | Output              |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- |
 | `create_note`   | `{ title (1–500 chars, required), parent_id (32-char hex, **required**), body? (max 1 MB), author? (max 200), source_url? (validated URL), is_todo?, todo_due? (unix ms) }`    | `Note`              |
 | `create_folder` | `{ title (1–500 chars), parent_id? (32-char hex), icon? (JSON-object string) }`                                                                                                 | `Folder`            |
-| `edit_note`     | `{ note_id (required), title?, parent_id?, body?, author?, source_url?, is_todo?, todo_due? }`                                                                                  | `Note`              |
+| `edit_note`     | `{ note_id (required), title?, parent_id?, body?, author?, source_url?, is_todo?, todo_due?, expected_updated_time? }`                                                          | `Note`              |
+| `replace_in_note` | `{ note_id, old_text?, new_text?, replacements?, replace_all?, expected_updated_time? }`                                                                                      | `{ updated_time, line_start, line_end, length_before, length_after, changed_lines: { line, text }[] }` |
 | `edit_folder`   | `{ folder_id (required), title?, parent_id?, icon? }`                                                                                                                           | `Folder`            |
 | `create_tag`    | `{ title (1–200 chars) }`                                                                                                                                                       | `Tag`               |
 | `tag_note`      | `{ note_id, tag_id }`                                                                                                                                                           | `NoteTag`           |
@@ -58,9 +83,39 @@ All input is validated with [Zod](https://zod.dev/) schemas ([`src/mcp/schemas.t
 
 Field-level rules worth knowing before you build a client ([`src/mcp/schemas.ts`](src/mcp/schemas.ts)):
 
-- **`parent_id` is required for `create_note`** — a note must be created inside a notebook ([`src/mcp/schemas.ts:81`](src/mcp/schemas.ts:81)). For `edit_note` it is optional (moving a note between notebooks) ([`src/mcp/schemas.ts:102`](src/mcp/schemas.ts:102)).
+- **`parent_id` is required for `create_note`** — a note must be created inside a notebook ([`src/mcp/schemas.ts:81`](src/mcp/schemas.ts:81)). For `edit_note` it is optional (moving a note between notebooks) ([`src/mcp/schemas.ts:99`](src/mcp/schemas.ts:99)).
 - **`icon` must be a JSON-object string** with `emoji`, `name`, and `type` fields, e.g. `"{\"emoji\":\"🧙\",\"name\":\"mage\",\"type\":1}"`, max 100 chars ([`src/mcp/schemas.ts:16-35`](src/mcp/schemas.ts:16)). A plain string or raw object is rejected.
 - **`is_todo` accepts a boolean or any number**; any non-zero number means `true` ([`src/mcp/schemas.ts:7`](src/mcp/schemas.ts:7)).
+
+### `replace_in_note`
+
+Applies exact substring replacements to a note body without rewriting the whole body. Input is either **pair mode** (`old_text` + `new_text`) or **batch mode** (`replacements`, 1–50 `{ old_text, new_text }` pairs), never both. `new_text: ""` deletes the matched text. Every pair must change something: `old_text === new_text` is rejected, as are empty `old_text` values (Zod enforces min length 1).
+
+Matching and safety rules:
+
+- **Exact matching on the original body.** Pair mode requires exactly one occurrence unless `replace_all: true`, which replaces every non-overlapping left-to-right occurrence. `replace_all` is rejected together with `replacements`.
+- **Batch mode is all-or-nothing.** Every `old_text` must occur exactly once in the original body, matches are computed simultaneously against the original body, and overlapping ranges are rejected. Nothing is written if any validation or match fails. Errors name the offending index (e.g. `replacements[1]: old_text not found in note body`).
+- **Line endings.** The body style is CRLF iff the body contains `\r\n` and no lone `\n`; otherwise LF (mixed bodies count as LF). `old_text`/`new_text` inputs are aligned to the body style before matching/writing (LF input becomes CRLF for CRLF bodies; `\r\n` becomes `\n` for LF bodies), so CRLF bodies stay CRLF.
+- **Write, verify, sync.** The handler writes only `body` via `updateNote`, re-reads the note, and requires the stored body to equal the expected body; otherwise it fails with `re-read verification failed: stored body does not match expected body; the note may have been modified concurrently`. Sync is triggered with `replace_in_note` only after verification succeeds.
+- **Result.**
+  ```json
+  {
+    "updated_time": 1700000000000,
+    "line_start": 2,
+    "line_end": 3,
+    "length_before": 42,
+    "length_after": 43,
+    "changed_lines": [{ "line": 2, "text": "new text" }, { "line": 3, "text": "next line" }]
+  }
+  ```
+  `line_start`/`line_end` are 1-based inclusive bounds in the new body (batch results report min/max across all replacements). `changed_lines` lists only the lines touched by replacement text; a deletion changes no line text, so `changed_lines` is `[]` and `line_end` collapses to `line_start` at the deletion point. `length_before`/`length_after` are raw body lengths in characters (including line-ending characters). `updated_time` is read back from the stored note.
+- **Errors.** Important failure messages: `old_text not found in note body`; `old_text occurs N times in note body; add surrounding context or set replace_all: true`; `replacements[i]: old_text occurs N times in note body; batch replacements require exactly one occurrence`; `replacements[i] and replacements[j] overlap in note body; no changes written`; `old_text equals new_text`.
+
+## Optimistic concurrency (`expected_updated_time`)
+
+Both `replace_in_note` and `edit_note` accept an optional `expected_updated_time` (integer ≥ 0, unix milliseconds). When supplied, the handler fetches the note and compares the stored `updated_time` strictly; on mismatch it aborts with `expected_updated_time mismatch: note updated_time is <actual>, expected <expected>; no changes written` and performs no write or sync. When omitted, behaviour is unchanged.
+
+**Known limitation:** the Joplin Data API offers no compare-and-swap update. There is an unavoidable race between the guard/read and the subsequent write, and between the write and read-back verification; the server does not retry or lock against concurrent writers. Use `expected_updated_time` to catch stale edits early, not as a hard concurrency guarantee.
 
 ## Delete tools
 
@@ -71,7 +126,7 @@ Field-level rules worth knowing before you build a client ([`src/mcp/schemas.ts`
 
 ## The `sync` tool
 
-In the combined container the `sync` tool does **not** trigger a sync. The entrypoint's bash scheduler owns all syncing, and the MCP server is started without a `SyncManager` ([`src/mcp/entry.ts:50-55`](src/mcp/entry.ts:50)). The tool always returns a fixed status ([`src/mcp/tools.ts:228-243`](src/mcp/tools.ts:228)):
+In the combined container the `sync` tool does **not** trigger a sync. The entrypoint's bash scheduler owns all syncing, and the MCP server is started without a `SyncManager` ([`src/mcp/entry.ts:50-55`](src/mcp/entry.ts:50)). The tool always returns a fixed status ([`src/mcp/tools.ts:527-542`](src/mcp/tools.ts:527)):
 
 ```json
 {

@@ -38,11 +38,12 @@ src/
 ├── errors.ts              # Typed error class hierarchy
 ├── guarded-string.ts      # Secure string wrapper (prevents accidental secret leakage)
 ├── pagination.ts          # Pagination helpers (clampLimit, fetchAllPages)
+├── note-text.ts           # Pure line/offset/replacement helpers for replace_in_note and read_note_lines
 └── mcp/
     ├── entry.ts           # MCP HTTP server entrypoint
     ├── server.ts          # MCP server setup (stdio + StreamableHTTP transport)
-    ├── schemas.ts         # Zod validation schemas for all 17 tools
-    ├── tools.ts           # 17 tool handler implementations
+    ├── schemas.ts         # Zod validation schemas for all 19 tools
+    ├── tools.ts           # 19 tool handler implementations
     └── tool-registry.ts   # Tool registration and dispatch
 tests/
 ├── cli-executor.test.ts   # CLI executor tests

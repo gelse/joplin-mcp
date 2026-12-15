@@ -2,7 +2,7 @@
 
 ## What it does
 
-An MCP (Model Context Protocol) server for Joplin. A single Docker container syncs with your Joplin Server and exposes that workspace to MCP-aware clients via 17 tools covering notes, notebooks, tags, search, and sync status. Your AI client can list, read, search, create, edit, and delete notes, notebooks, and tags; writes persist locally and reach Joplin Server on the next scheduled sync.
+An MCP (Model Context Protocol) server for Joplin. A single Docker container syncs with your Joplin Server and exposes that workspace to MCP-aware clients via 19 tools covering notes, notebooks, tags, search, partial note editing, line-range reading, and sync status. Your AI client can list, read, search, create, edit, replace text in, and delete notes, notebooks, and tags, and read note bodies as numbered lines or matching blocks; writes persist locally and reach Joplin Server on the next scheduled sync.
 
 ## Where it excels
 
