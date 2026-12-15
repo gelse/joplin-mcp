@@ -213,3 +213,73 @@ export function applySpanEdits(
 
   return { body: newBody, changedLines, lineStart, lineEnd };
 }
+
+export interface LineEntry {
+  line: number;
+  text: string;
+}
+
+export interface LineBlock {
+  lines: LineEntry[];
+}
+
+export interface CappedLineOutput {
+  blocks: LineBlock[];
+  nextStartLine?: number;
+}
+
+/**
+ * Emit candidate lines (given as 1-based line numbers grouped into blocks)
+ * under a character budget of `text.length + 1` per line. The first candidate
+ * line is always emitted even if it alone exceeds the budget (soft cap). When
+ * lines are omitted, `nextStartLine` is the first omitted candidate line.
+ */
+export function capLineBlocks(
+  allLines: readonly BodyLine[],
+  candidateBlocks: readonly (readonly number[])[],
+  maxChars: number,
+): CappedLineOutput {
+  const flat: { line: number; blockIndex: number }[] = [];
+  candidateBlocks.forEach((block, blockIndex) => {
+    for (const line of block) flat.push({ line, blockIndex });
+  });
+
+  const emittedFlat: { line: number; blockIndex: number }[] = [];
+  let budget = 0;
+  let firstOmittedIndex: number | undefined;
+
+  for (let i = 0; i < flat.length; i++) {
+    const item = flat[i];
+    const line = allLines[item.line - 1];
+    const cost = line.text.length + 1;
+    if (budget + cost > maxChars) {
+      if (emittedFlat.length === 0) {
+        // Soft cap: always emit the first candidate line so callers make progress.
+        emittedFlat.push(item);
+        firstOmittedIndex = i + 1 < flat.length ? i + 1 : undefined;
+      } else {
+        firstOmittedIndex = i;
+      }
+      break;
+    }
+    emittedFlat.push(item);
+    budget += cost;
+  }
+
+  const grouped: { blockIndex: number; lines: LineEntry[] }[] = [];
+  for (const item of emittedFlat) {
+    const line = allLines[item.line - 1];
+    const entry: LineEntry = { line: item.line, text: line.text };
+    const last = grouped[grouped.length - 1];
+    if (last && last.blockIndex === item.blockIndex) {
+      last.lines.push(entry);
+    } else {
+      grouped.push({ blockIndex: item.blockIndex, lines: [entry] });
+    }
+  }
+
+  return {
+    blocks: grouped.map((group) => ({ lines: group.lines })),
+    ...(firstOmittedIndex !== undefined ? { nextStartLine: flat[firstOmittedIndex].line } : {}),
+  };
+}

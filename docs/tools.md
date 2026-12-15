@@ -4,7 +4,7 @@ Reader: an MCP client integrator wiring AI assistants to this server — which t
 
 ## Tool overview
 
-The server exposes 19 tools, registered in [`src/mcp/tool-registry.ts:54-173`](src/mcp/tool-registry.ts:54):
+The server exposes 22 tools, registered in [`src/mcp/tool-registry.ts:60-194`](src/mcp/tool-registry.ts:60):
 
 | Tool             | Description                                    | Writes? |
 | ---------------- | ---------------------------------------------- | ------- |
@@ -13,6 +13,9 @@ The server exposes 19 tools, registered in [`src/mcp/tool-registry.ts:54-173`](s
 | `search_notes`   | Search notes, folders, and tags                | No      |
 | `read_note`      | Read a single note by ID                       | No      |
 | `read_note_lines` | Read a note as numbered lines or matching blocks | No      |
+| `read_note_section` | Read a markdown section by outline path         | No      |
+| `list_sections`  | List a note's heading outline                  | No      |
+| `find_sections`  | Find sections containing a substring           | No      |
 | `read_notebook`  | Read a single notebook by ID                   | No      |
 | `read_multinote` | Read multiple notes by IDs                     | No      |
 | `read_tags`      | Get tags for a note                            | No      |
@@ -39,6 +42,9 @@ All input is validated with [Zod](https://zod.dev/) schemas ([`src/mcp/schemas.t
 | `search_notes`   | `{ query: string (1–1000 chars), type?: "note" \| "folder" \| "tag" }` | `SearchResult[]`                                  |
 | `read_note`      | `{ note_id: string (32-char hex) }`                                    | `Note`                                            |
 | `read_note_lines` | `{ note_id, start_line?, end_line?, pattern?, ignore_case?, around?, max_chars? }` | `{ updated_time, total_lines, blocks: { lines: { line, text }[] }[], next_start_line? }` |
+| `read_note_section` | `{ note_id, section, max_chars? }`                                   | `{ section, title, updated_time, total_lines, line_start?, line_end?, blocks: { lines: { line, text }[] }[], next_start_line? }` |
+| `list_sections`  | `{ note_id, depth? (1–6) }`                                            | `{ updated_time, total_lines, sections: { path, title, line }[] }` |
+| `find_sections`  | `{ note_id, searchtext (2–1000 chars), case_sensitive? }`              | `{ updated_time, total_lines, sections: { path, title, line }[] }` |
 | `read_notebook`  | `{ notebook_id: string (32-char hex) }`                                | `Folder`                                          |
 | `read_multinote` | `{ note_ids: string[] (array of 32-char hex IDs) }`                    | `{ notes: Note[], errors: { note_id, error }[] }` |
 | `read_tags`      | `{ note_id: string (32-char hex) }`                                    | `Tag[]`                                           |
@@ -46,6 +52,71 @@ All input is validated with [Zod](https://zod.dev/) schemas ([`src/mcp/schemas.t
 ### `search_notes` FTS limitation
 
 `search_notes` returns empty results for notes created or edited through the Data API: Joplin's `/search` endpoint reads a SQLite full-text-search index that the headless CLI (`joplin server start`) does not build or update. Such notes remain readable via `list_notes`/`read_note` but are not findable through `search_notes`. This is a known upstream issue: [laurent22/joplin#11631](https://github.com/laurent22/joplin/issues/11631). Until it is resolved, locate recently-written notes with `list_notes` and filter client-side.
+
+### Heading and section model
+
+`read_note_section`, `list_sections` and `find_sections` share one pure markdown outline scanner ([`src/markdown-outline.ts`](src/markdown-outline.ts)), implemented without an external markdown dependency:
+
+- **ATX headings only**: 0–3 leading spaces, 1–6 `#`, then a space/tab or end of line. `#hashtag`, `#1`, 7+ hashes and 4-space-indented lines are not headings. Setext headings (`Title` followed by `===`/`---`) are **not supported**.
+- **Titles**: leading/trailing spaces and tabs are trimmed; an optional closing sequence of `#`s preceded by a space/tab is stripped (`## Title ##` → `Title`). A line containing only hashes (`#`, `##  `) is an empty heading with title `""`. `# Title#` keeps `Title#`; `# Title ## extra` keeps `Title ## extra`.
+- **Context restrictions**: `\# ...`, headings inside blockquotes/lists (`> # x`, `- # x`, `1. # x`) are not headings. Lines inside backtick or tilde fenced code blocks (` ``` ` / `~~~`, 3+ chars, up to 3 leading spaces) are skipped; a closing fence must use the same character, be at least as long as the opener, and have only trailing whitespace (an unclosed fence runs to EOF). For backtick fences, an info string containing a backtick does not open a fence.
+- **CRLF**: trailing `\r` is stripped from each line (same POSIX line model as `read_note_lines`); heading titles and line numbers are unaffected.
+- **Outline paths**: path depth equals the raw markdown heading level (1–6). Skipped ancestor levels are written as `0`, so `# A` + `### B` → `1`, `1.0.1`, and a document starting with `##` → `0.1` (`###` → `0.0.1`). Sibling counters count real headings at that level under the nearest preceding lower-level heading (`# A`, `### B`, `## C` → `1`, `1.0.1`, `1.1`). Exact `"0"` means the **preamble** (lines before the first heading, or the whole note when there are no headings). Synthetic paths such as `1.0` or `0.0` never resolve.
+- **Path grammar**: `"0"`, or 1–6 dot-separated components each matching `0` or `[1-9][0-9]*` (no leading zeros, whitespace, empty components, or more than 6 components). Syntax is validated independently of the note; malformed paths fail with `Invalid section path "<path>": ...` before the note is fetched. Well-formed but absent paths fail with `Section not found: "<path>"`.
+- **Section span**: a heading section starts at its heading line and includes all descendants until the line before the next heading of the **same or higher** markdown level (or EOF). Its **owned lines** are its heading line plus its own body lines until the next heading of **any** level; descendant content is not owned by the ancestor. The preamble owns all lines before the first heading.
+- **Line bounds**: `line_start`/`line_end` are 1-based inclusive bounds; a zero-line preamble (empty note, or note starting with a heading) emits `blocks: []` and omits both fields. Heading sections always include their heading line.
+
+### `read_note_section`
+
+Reads one section by outline path without returning the whole note:
+
+```json
+{
+  "section": "2.2",
+  "title": "And back to h1 chapter",
+  "updated_time": 1700000000000,
+  "total_lines": 42,
+  "line_start": 10,
+  "line_end": 15,
+  "blocks": [{ "lines": [{ "line": 10, "text": "## And back to h1 chapter" }] }],
+  "next_start_line": 13
+}
+```
+
+Rules and edge cases:
+
+- `section` is `"0"` for the preamble (or the whole note when no headings exist; `title` is `""`) or a dot-separated path like `2.1` / `1.0.1`. The returned `section` is the resolved path.
+- The section includes its heading line plus descendant content; `line_start`/`line_end` describe the **full** section bounds, even when output is truncated (omit both when the section/preamble has zero lines).
+- `max_chars` defaults to 3000 and accepts 1–3500; the budget, soft cap, and `next_start_line` follow the same rules as `read_note_lines` (`text.length + 1` per line; a single oversized first line is still emitted). `next_start_line` is present only when truncated. Resume truncated sections with `read_note_lines(note_id, start_line: next_start_line, end_line: result.line_end)`.
+- There is no revision guard: `expected_updated_time` is not supported (unknown input properties are stripped) and no consistency check is performed. `read_note_section` does not trigger sync.
+
+### `list_sections`
+
+Lists the heading outline in document order without returning any note body text:
+
+```json
+{
+  "updated_time": 1700000000000,
+  "total_lines": 42,
+  "sections": [
+    { "path": "1", "title": "Introduction", "line": 3 },
+    { "path": "1.1", "title": "Background", "line": 7 }
+  ]
+}
+```
+
+- `sections` entries are `{ path, title, line }` where `line` is the 1-based heading line number. The preamble is not listed.
+- `depth` (integer 1–6) filters by path component count, which equals the raw heading level; `depth: 0` is rejected as a validation error. Omitted means all levels (heading depth can still be less than 6 for skipped-level paths, e.g. a `###` entry has path length 3).
+- No output cap applies and no sync is triggered.
+
+### `find_sections`
+
+Finds sections whose **own text** contains a plain substring (no regex) and returns the same `{ updated_time, total_lines, sections: [{ path, title, line }] }` shape as `list_sections`, in document order:
+
+- `searchtext` must be 2–1000 characters. Matching is case-insensitive by default; set `case_sensitive: true` for case-sensitive matching (default `false`).
+- The searchable text of a section is its heading line **as written** (including `#` markers, minus CRLF) plus its own body lines, joined with `\n`. Consequently, phrases can match across line breaks within a section's owned text, and markers like `##` are searchable; descendant content is never searched as part of a parent.
+- Matches are deduplicated per section. The preamble is searchable and is returned as `{ path: "0", title: "", line: 1 }` (only when non-empty and matching).
+- No snippets, matching line numbers, `depth`, or `max_chars` are supported. No sync is triggered.
 
 ### `read_note_lines`
 
@@ -83,8 +154,8 @@ Rules and edge cases:
 
 Field-level rules worth knowing before you build a client ([`src/mcp/schemas.ts`](src/mcp/schemas.ts)):
 
-- **`parent_id` is required for `create_note`** — a note must be created inside a notebook ([`src/mcp/schemas.ts:81`](src/mcp/schemas.ts:81)). For `edit_note` it is optional (moving a note between notebooks) ([`src/mcp/schemas.ts:99`](src/mcp/schemas.ts:99)).
-- **`icon` must be a JSON-object string** with `emoji`, `name`, and `type` fields, e.g. `"{\"emoji\":\"🧙\",\"name\":\"mage\",\"type\":1}"`, max 100 chars ([`src/mcp/schemas.ts:16-35`](src/mcp/schemas.ts:16)). A plain string or raw object is rejected.
+- **`parent_id` is required for `create_note`** — a note must be created inside a notebook ([`src/mcp/schemas.ts:81`](src/mcp/schemas.ts:81)). For `edit_note` it is optional (moving a note between notebooks) ([`src/mcp/schemas.ts:102`](src/mcp/schemas.ts:102)).
+- **`icon` must be a JSON-object string** with `emoji`, `name`, and `type` fields, e.g. `"{\"emoji\":\"🧙\",\"name\":\"mage\",\"type\":1}"`, max 100 chars ([`src/mcp/schemas.ts:17-36`](src/mcp/schemas.ts:17)). A plain string or raw object is rejected.
 - **`is_todo` accepts a boolean or any number**; any non-zero number means `true` ([`src/mcp/schemas.ts:7`](src/mcp/schemas.ts:7)).
 
 ### `replace_in_note`
@@ -126,7 +197,7 @@ Both `replace_in_note` and `edit_note` accept an optional `expected_updated_time
 
 ## The `sync` tool
 
-In the combined container the `sync` tool does **not** trigger a sync. The entrypoint's bash scheduler owns all syncing, and the MCP server is started without a `SyncManager` ([`src/mcp/entry.ts:50-55`](src/mcp/entry.ts:50)). The tool always returns a fixed status ([`src/mcp/tools.ts:527-542`](src/mcp/tools.ts:527)):
+In the combined container the `sync` tool does **not** trigger a sync. The entrypoint's bash scheduler owns all syncing, and the MCP server is started without a `SyncManager` ([`src/mcp/entry.ts:50-55`](src/mcp/entry.ts:50)). The tool always returns a fixed status ([`src/mcp/tools.ts:587-603`](src/mcp/tools.ts:587)):
 
 ```json
 {

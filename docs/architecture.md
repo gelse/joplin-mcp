@@ -22,7 +22,7 @@ graph TD
 
 | Component | Where it runs | Role |
 | --------- | ------------- | ---- |
-| MCP HTTP server | port 3000 (`node /app/dist/mcp/entry.js`, [`entrypoint-combined.sh:1139`](entrypoint-combined.sh:1139)) | Serves the 19 MCP tools over StreamableHTTP; the only published port |
+| MCP HTTP server | port 3000 (`node /app/dist/mcp/entry.js`, [`entrypoint-combined.sh:1139`](entrypoint-combined.sh:1139)) | Serves the 22 MCP tools over StreamableHTTP; the only published port |
 | Joplin Data API | `127.0.0.1:41184` inside the container (`joplin server start`, [`entrypoint-combined.sh:645`](entrypoint-combined.sh:645)) | Structured HTTP read/write access to the Joplin SQLite database |
 | Bash sync scheduler | own process group via `setsid` ([`entrypoint-combined.sh:1053`](entrypoint-combined.sh:1053)) | Runs flock-serialized `joplin sync` every `SYNC_INTERVAL_SECONDS` (default 300) against Joplin Server |
 

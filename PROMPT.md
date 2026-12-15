@@ -2,7 +2,7 @@
 
 ## Identity
 - **Name**: `joplin-api-mcp` (npm: `joplin-api-mcp`)
-- **Purpose**: MCP server exposing Joplin note-taking (notes, folders, tags, search, sync) to AI assistants via 19 tools over StreamableHTTP transport.
+- **Purpose**: MCP server exposing Joplin note-taking (notes, folders, tags, search, sync) to AI assistants via 22 tools over StreamableHTTP transport.
 - **License**: MIT
 - **Node**: `>=22.0.0`, ESM (`"type": "module"`)
 - **Lang**: TypeScript 5.7, compiled via `tsc -p tsconfig.build.json`
@@ -40,14 +40,15 @@
 | `src/sync-manager.ts` | `SyncManager` — serialized sync queue (`triggerSync`), periodic timer, status: idle/syncing/error; **NOT used in the combined container** |
 | `src/mcp/entry.ts` | MCP server entrypoint: parseConfig → createLogger → `JoplinDataClient(joplinCoreUrl, token, logger)` → ping → `new ToolRegistry()` → `startMCPHttpServer()` |
 | `src/mcp/server.ts` | MCP server factory: `createMCPServer()` registers tools, `startMCPServer()` (stdio), `startMCPHttpServer()` (HTTP + `/health` endpoint) |
-| `src/mcp/tool-registry.ts` | `ToolRegistry` — static `TOOLS` record of 19 `RegisteredTool`; `executeTool(name,input,ctx)` does Zod parse → handler |
-| `src/mcp/tools.ts` | 19 `ToolHandler` functions; write tools call `ctx.syncManager?.triggerSync()` (no-op when omitted); `ToolContext = { client, syncManager?, logger }` |
-| `src/mcp/schemas.ts` | 19 Zod schemas; `joplinId = /^[0-9a-f]{32}$/`; `booleanNum = z.union([boolean, number→bool])`; `extractSchemaShape()` helper |
-| `src/note-text.ts` | Pure text helpers: `detectLineEnding`, `alignLineEndings`, `getBodyLines` (POSIX), `findOccurrences`, `lineNumberAtOffset`, `applySpanEdits` |
+| `src/mcp/tool-registry.ts` | `ToolRegistry` — static `TOOLS` record of 22 `RegisteredTool`; `executeTool(name,input,ctx)` does Zod parse → handler |
+| `src/mcp/tools.ts` | 22 `ToolHandler` functions; write tools call `ctx.syncManager?.triggerSync()` (no-op when omitted); `ToolContext = { client, syncManager?, logger }` |
+| `src/mcp/schemas.ts` | 22 Zod schemas; `joplinId = /^[0-9a-f]{32}$/`; `booleanNum = z.union([boolean, number→bool])`; `extractSchemaShape()` helper |
+| `src/note-text.ts` | Pure text helpers: `detectLineEnding`, `alignLineEndings`, `getBodyLines` (POSIX), `findOccurrences`, `lineNumberAtOffset`, `applySpanEdits`, `capLineBlocks` |
+| `src/markdown-outline.ts` | Pure ATX heading/outline scanner (fence-aware, skipped-level paths), section spans/ownership, path validation, section listing/search |
 
-## 19 MCP Tools
+## 22 MCP Tools
 
-### Read (8)
+### Read (11)
 | Tool | Input | Output | Handler |
 |------|-------|--------|---------|
 | `list_notebooks` | `{}` | `Folder[]` | `client.getAllFolders()` |
@@ -55,6 +56,9 @@
 | `search_notes` | `{query(1-1000), type?}` | `SearchResult[]` | `client.search({query,type})` |
 | `read_note` | `{note_id}` | `Note` | `client.getNote(id)` |
 | `read_note_lines` | `{note_id,start_line?,end_line?,pattern?,ignore_case?,around?,max_chars?}` | `{updated_time,total_lines,blocks,next_start_line?}` | `client.getNote(id)` + POSIX line/pattern helpers (no sync) |
+| `read_note_section` | `{note_id,section,max_chars?}` | `{section,title,updated_time,total_lines,line_start?,line_end?,blocks,next_start_line?}` | `client.getNote(id)` + markdown outline parser (no sync) |
+| `list_sections` | `{note_id,depth?(1-6)}` | `{updated_time,total_lines,sections:[{path,title,line}]}` | `client.getNote(id)` + markdown outline parser (no sync) |
+| `find_sections` | `{note_id,searchtext(2-1000),case_sensitive?}` | `{updated_time,total_lines,sections:[{path,title,line}]}` | `client.getNote(id)` + section-owned text search (no sync) |
 | `read_notebook` | `{notebook_id}` | `Folder` | `client.getFolder(id)` |
 | `read_multinote` | `{note_ids[]}` | `{notes:Note[], errors[]}` | `Promise.allSettled` |
 | `read_tags` | `{note_id}` | `Tag[]` | `client.getNoteTags(id)` |

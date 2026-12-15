@@ -19,12 +19,12 @@ describe('MCP connection and tool discovery', () => {
     expect(capabilities?.tools).toBeDefined();
   });
 
-  it('discovers all 19 tools', async () => {
+  it('discovers all 22 tools', async () => {
     const { tools } = await client.listTools();
     // Intentionally brittle (see PR review): if a legitimate MCP tool is added,
     // this test failing is the reminder that the tool count must also be updated
     // in README.md, PROMPT.md, SBOM.md and the other tests/docs referencing it.
-    expect(tools).toHaveLength(19);
+    expect(tools).toHaveLength(22);
   });
 
   it('each tool has name, description, and inputSchema', async () => {
@@ -56,6 +56,10 @@ describe('MCP connection and tool discovery', () => {
     expect(names).toContain('untag_note');
     expect(names).toContain('read_tags');
     expect(names).toContain('read_multinote');
+    expect(names).toContain('read_note_lines');
+    expect(names).toContain('read_note_section');
+    expect(names).toContain('list_sections');
+    expect(names).toContain('find_sections');
     expect(names).toContain('sync');
   });
 

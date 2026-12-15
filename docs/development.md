@@ -38,12 +38,13 @@ src/
 ├── errors.ts              # Typed error class hierarchy
 ├── guarded-string.ts      # Secure string wrapper (prevents accidental secret leakage)
 ├── pagination.ts          # Pagination helpers (clampLimit, fetchAllPages)
-├── note-text.ts           # Pure line/offset/replacement helpers for replace_in_note and read_note_lines
+├── note-text.ts           # Pure line/offset/replacement/capping helpers for note editing and line reads
+├── markdown-outline.ts    # Pure ATX heading/outline scanner and section helpers for section reads/search
 └── mcp/
     ├── entry.ts           # MCP HTTP server entrypoint
     ├── server.ts          # MCP server setup (stdio + StreamableHTTP transport)
-    ├── schemas.ts         # Zod validation schemas for all 19 tools
-    ├── tools.ts           # 19 tool handler implementations
+    ├── schemas.ts         # Zod validation schemas for all 22 tools
+    ├── tools.ts           # 22 tool handler implementations
     └── tool-registry.ts   # Tool registration and dispatch
 tests/
 ├── cli-executor.test.ts   # CLI executor tests
@@ -55,12 +56,15 @@ tests/
 ├── integration-runner-config.test.ts # Structural guards for the integration-test runner
 ├── integration.test.ts    # Integration tests against a live Data API (opt-in via RUN_INTEGRATION_TESTS)
 ├── logger.test.ts         # Logger tests
+├── markdown-outline.test.ts # ATX heading scanner, outline paths, sections and search tests
 ├── pagination.test.ts     # Pagination helper tests
 ├── sync-manager.test.ts   # Sync manager tests
 ├── sync-followed-by-decrypt.test.ts    # Every-sync-followed-by-decrypt contract test
 ├── periodic-sync-e2ee-decrypt.test.ts  # Periodic loop E2EE decrypt structural test
 ├── test-*.sh              # Shell harnesses for entrypoint sync-safety and E2EE functions
 └── mcp/
+    ├── note-sections.test.ts # read_note_section/list_sections/find_sections handler tests
+    ├── read-note-lines.test.ts # read_note_lines handler tests
     ├── schemas.test.ts     # Zod schema validation tests
     ├── server.test.ts      # MCP server lifecycle tests
     ├── tool-registry.test.ts # Tool registration & dispatch tests
