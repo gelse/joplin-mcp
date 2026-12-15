@@ -163,14 +163,17 @@ export const readNoteLines: ToolHandler<
     const rangeEnd = Math.min(input.end_line ?? totalLines, totalLines);
     if (totalLines > 0 && rangeStart <= rangeEnd) {
       const needle = input.ignore_case ? input.pattern.toLowerCase() : input.pattern;
+      const around = input.around ?? 0;
       const matches: number[] = [];
       for (const line of allLines) {
-        if (line.number < rangeStart || line.number > rangeEnd) continue;
+        // A match before rangeStart still qualifies when its context window
+        // reaches rangeStart, so resuming at next_start_line keeps the
+        // trailing around context of that match.
+        if (line.number + around < rangeStart || line.number > rangeEnd) continue;
         const text = input.ignore_case ? line.text.toLowerCase() : line.text;
         if (text.includes(needle)) matches.push(line.number);
       }
 
-      const around = input.around ?? 0;
       const intervals = matches.map(
         (n): [number, number] => [
           Math.max(rangeStart, n - around),
