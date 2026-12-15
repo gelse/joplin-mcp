@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-15
+
+### Fixed
+
+- Periodic post-sync E2EE decrypt now passes `--retry-failed-items`, so an item that fails decryption once no longer stays permanently encrypted behind a `SYNC_FAIL` that never clears ([#44](https://github.com/gelse/joplin-mcp/issues/44))
+- Drop `DecryptionWorker` from the sync-error pattern: it is a routine log line, not an error, so healthy sync cycles no longer raise false-positive `SYNC_FAIL` ([#45](https://github.com/gelse/joplin-mcp/issues/45))
+- Periodic E2EE verification now logs the IDs of items still encrypted after a decrypt attempt, aiding diagnosis when retry still fails
+
 ## [0.3.1] - 2026-10-16
 
 ### Changed
