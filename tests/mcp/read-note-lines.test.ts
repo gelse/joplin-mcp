@@ -416,6 +416,48 @@ describe('readNoteLines', () => {
     expect(result.next_start_line).toBe(3);
   });
 
+  it('returns the trailing around context when resuming a max_chars-truncated pattern read', async () => {
+    const context = createContext();
+    mockNote(context, Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n'));
+
+    // The single match is line 5, so its around block is lines 3-7; the 21-char
+    // budget stops after line 5 and documents line 6 as the resume point.
+    const first = await readNoteLines(
+      { note_id: 'note1', pattern: 'line 5', around: 2, max_chars: 21 },
+      context.ctx,
+    );
+    expect(first.blocks).toEqual([
+      {
+        lines: [
+          { line: 3, text: 'line 3' },
+          { line: 4, text: 'line 4' },
+          { line: 5, text: 'line 5' },
+        ],
+      },
+    ]);
+    expect(first.next_start_line).toBe(6);
+
+    const collected = first.blocks.flatMap((block) => block.lines.map((entry) => entry.line));
+    let startLine = first.next_start_line;
+    let iterations = 0;
+    while (startLine !== undefined) {
+      iterations += 1;
+      expect(iterations, 'resume loop exceeded 10 iterations without reaching the end').toBeLessThanOrEqual(
+        10,
+      );
+      const resumed = await readNoteLines(
+        { note_id: 'note1', pattern: 'line 5', around: 2, max_chars: 21, start_line: startLine },
+        context.ctx,
+      );
+      collected.push(...resumed.blocks.flatMap((block) => block.lines.map((entry) => entry.line)));
+      startLine = resumed.next_start_line;
+    }
+
+    // Documented resume contract: every line of the match's around block (3-7)
+    // must be returned exactly once across the whole loop.
+    expect([...collected].sort((a, b) => a - b)).toEqual([3, 4, 5, 6, 7]);
+  });
+
   it('propagates client errors', async () => {
     const context = createContext();
     context.client.getNote.mockRejectedValue(new Error('Get failed'));
