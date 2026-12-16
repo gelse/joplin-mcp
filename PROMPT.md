@@ -35,7 +35,7 @@
 | `src/errors.ts` | Hierarchy: `ConfigError`, `DataApiError(statusCode,responseBody?)`, `NotFoundError(404)`, `ConflictError(409)`, `ValidationError(400)`, `AuthError(401)`, `FatalError(cause?,exitCode)` |
 | `src/api-types.ts` | TS interfaces: `Note`, `Folder`, `Tag`, `Resource`, `NoteTag`, `Event`, `SearchResult`, `PingResponse`, `PaginatedResponse<T>`, payload types for CRUD |
 | `src/pagination.ts` | `clampLimit(n)` → 1–100, `buildPageParam(p)` → `&page=N`, `fetchAllPages(fn)` → loop `has_more` |
-| `src/data-client.ts` | `JoplinDataClient` — HTTP client for Joplin Data API; 27 methods; auth via `POST /auth` (Bearer token, 55min expiry, 60s proactive refresh, 401 retry); concurrency limiter (max 5); ID validation (`/^[a-zA-Z0-9_-]+$/`) |
+| `src/data-client.ts` | `JoplinDataClient` — HTTP client for Joplin Data API; 27 methods; auth via `POST /auth` (Bearer token, 55min expiry, 60s proactive refresh, 401 retry); concurrency limiter (max 5); ID validation (`/^[0-9a-f]{32}$/`) |
 | `src/cli-executor.ts` | `CliExecutor` — wraps `joplin` CLI via `execFile`; whitelist of subcommands; shell metacharacter blocking |
 | `src/sync-manager.ts` | `SyncManager` — serialized sync queue (`triggerSync`), periodic timer, status: idle/syncing/error; **NOT used in the combined container** |
 | `src/mcp/entry.ts` | MCP server entrypoint: parseConfig → createLogger → `JoplinDataClient(joplinCoreUrl, token, logger)` → ping → `new ToolRegistry()` → `startMCPHttpServer()` |
@@ -51,8 +51,8 @@
 ### Read (11)
 | Tool | Input | Output | Handler |
 |------|-------|--------|---------|
-| `list_notebooks` | `{}` | `Folder[]` | `client.getAllFolders()` |
 | `list_notes` | `{limit?(1-100), page?(≥1)}` | `{items:Note[], has_more}` | `client.listNotes(limit,page,fields)` |
+| `list_notebooks` | `{}` | `Folder[]` | `client.getAllFolders()` |
 | `search_notes` | `{query(1-1000), type?}` | `SearchResult[]` | `client.search({query,type})` |
 | `read_note` | `{note_id}` | `Note` | `client.getNote(id)` |
 | `read_note_lines` | `{note_id,start_line?,end_line?,pattern?,ignore_case?,around?,max_chars?}` | `{updated_time,total_lines,blocks,next_start_line?}` | `client.getNote(id)` + POSIX line/pattern helpers (no sync) |
@@ -66,7 +66,7 @@
 ### Write (9, all trigger sync if syncManager present)
 | Tool | Input | Output |
 |------|-------|--------|
-| `create_note` | `{title,parent_id?,body?,author?,source_url?,is_todo?,todo_due?}` | `Note` |
+| `create_note` | `{title,parent_id,body?,author?,source_url?,is_todo?,todo_due?}` | `Note` |
 | `create_folder` | `{title,parent_id?,icon?}` | `Folder` |
 | `edit_note` | `{note_id, title?,parent_id?,body?,...,expected_updated_time?}` | `Note` |
 | `replace_in_note` | `{note_id, old_text/new_text | replacements[1-50], replace_all?, expected_updated_time?}` | `{updated_time,line_start,line_end,length_before,length_after,changed_lines}` |
@@ -134,7 +134,7 @@ clearToken()
 6. **GuardedString**: private `#value` field, all coercions → `'[REDACTED]'`
 7. **Stateless HTTP transport**: `sessionIdGenerator: undefined` → no session state between requests
 8. **Bash sync scheduler** replaces TypeScript SyncManager for periodic sync; runs in its own process group via `setsid`
-9. **ID validation**: `/^[a-zA-Z0-9_-]+$/` on all user-supplied IDs before HTTP calls
+9. **ID validation**: `/^[0-9a-f]{32}$/` on all user-supplied IDs before HTTP calls
 10. **Concurrency limiter**: max 5 concurrent Data API requests, queue overflow
 
 ## Docker Files
@@ -142,7 +142,7 @@ clearToken()
 |------|---------|
 | `Dockerfile.combined` | Production: combined Joplin CLI + Data API + MCP HTTP server (node:22-bookworm-slim, multi-stage) |
 | `Dockerfile.tests` | Test runner: vitest with v8 coverage, JUnit XML to `./reports/` |
-| `docker-compose.yml` | Single service: `joplin-mcp` (combined container); test runner; volume: `joplin_data` |
+| `docker-compose.yml` | `joplin-mcp` combined service; profile-gated `test` service (test runner); volume `joplin_data` |
 | `docker-compose.test.yml` | Integration-test stack: uses `Dockerfile.combined` (same as production) for `make test-integration` |
 | `entrypoint-combined.sh` | Production + test-stack entrypoint: Data API + sync loop + MCP server with SIGTERM cleanup |
 
@@ -157,13 +157,13 @@ clearToken()
 | `MCP_HOST_PORT` | No | 3000 | Host-side MCP port (container always listens on internal 3000) |
 | `LOG_LEVEL` | No | info | `debug`, `info`, `warn`, `error`, `silent` |
 | `SYNC_INTERVAL_SECONDS` | No | 300 | Periodic sync interval in seconds |
-| `SYNC_MAX_DELETE_COUNT` | No | 100 | Deletion circuit-breaker threshold; -1 disables (see issue #27) |
+| `SYNC_MAX_DELETE_COUNT` | No | 100 | Deletion circuit-breaker threshold; -1 disables |
 | `JOPLIN_MASTER_PASSWORD` | No | — | E2EE master password; enables healthcheck E2EE leg + post-sync decrypt |
 
 > **Note:** `JOPLIN_CORE_URL` is no longer operator-facing — the entrypoint sets it internally. `MCP_PORT` is canonicalized to 3000 by the entrypoint with a warning if set; use `MCP_HOST_PORT` for host-side mapping.
 
 ## Testing
 - **Framework**: Vitest 2.x with v8 coverage (thresholds: 70% stmts, 60% branches, 70% funcs, 70% lines)
-- **Tests**: `tests/*.test.ts` + `tests/mcp/*.test.ts` — mirrors src structure 1:1
-- **Integration**: `tests/integration.test.ts` — skipped when Data API unavailable
+- **Tests**: `tests/*.test.ts` + `tests/mcp/*.test.ts` — unit tests; container tests in `tests/container/`
+- **Integration**: `tests/integration.test.ts` — opt-in via `RUN_INTEGRATION_TESTS`
 - **Docker tests**: `Dockerfile.tests` runs vitest in container, mounts `./reports` for JUnit XML

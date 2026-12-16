@@ -4,12 +4,12 @@ Reader: an MCP client integrator wiring AI assistants to this server — which t
 
 ## Tool overview
 
-The server exposes 23 tools, registered in [`src/mcp/tool-registry.ts:62-202`](src/mcp/tool-registry.ts:62):
+The server exposes 23 tools, registered in [`src/mcp/tool-registry.ts`](../src/mcp/tool-registry.ts):
 
 | Tool             | Description                                    | Writes? |
 | ---------------- | ---------------------------------------------- | ------- |
-| `list_notebooks` | List all notebooks/folders                     | No      |
 | `list_notes`     | List notes with pagination and metadata fields | No      |
+| `list_notebooks` | List all notebooks/folders                     | No      |
 | `search_notes`   | Search notes, folders, and tags                | No      |
 | `read_note`      | Read a single note by ID                       | No      |
 | `read_note_lines` | Read a note as numbered lines or matching blocks | No      |
@@ -32,7 +32,7 @@ The server exposes 23 tools, registered in [`src/mcp/tool-registry.ts:62-202`](s
 | `delete_folder`  | Delete a folder                                | **Yes** |
 | `sync`           | Report sync handling                           | No      |
 
-All input is validated with [Zod](https://zod.dev/) schemas ([`src/mcp/schemas.ts`](src/mcp/schemas.ts)). Every ID is a 32-character hex string. Writes persist to the local Data API immediately and reach Joplin Server on the next scheduled sync — see [`docs/sync.md`](docs/sync.md).
+All input is validated with [Zod](https://zod.dev/) schemas ([`src/mcp/schemas.ts`](../src/mcp/schemas.ts)). Every ID is a lowercase 32-character hex string. Writes persist to the local Data API immediately and reach Joplin Server on the next scheduled sync — see [`docs/sync.md`](sync.md).
 
 ## Read tools
 
@@ -56,7 +56,7 @@ All input is validated with [Zod](https://zod.dev/) schemas ([`src/mcp/schemas.t
 
 ### Heading and section model
 
-`read_note_section`, `list_sections`, `find_sections` and `update_note_section` share one pure markdown outline scanner ([`src/markdown-outline.ts`](src/markdown-outline.ts)), implemented without an external markdown dependency:
+`read_note_section`, `list_sections`, `find_sections` and `update_note_section` share one pure markdown outline scanner ([`src/markdown-outline.ts`](../src/markdown-outline.ts)), implemented without an external markdown dependency:
 
 - **ATX headings only**: 0–3 leading spaces, 1–6 `#`, then a space/tab or end of line. `#hashtag`, `#1`, 7+ hashes and 4-space-indented lines are not headings. Setext headings (`Title` followed by `===`/`---`) are **not supported**.
 - **Titles**: leading/trailing spaces and tabs are trimmed; an optional closing sequence of `#`s preceded by a space/tab is stripped (`## Title ##` → `Title`). A line containing only hashes (`#`, `##  `) is an empty heading with title `""`. `# Title#` keeps `Title#`; `# Title ## extra` keeps `Title ## extra`.
@@ -79,8 +79,11 @@ Reads one section by outline path without returning the whole note:
   "total_lines": 42,
   "line_start": 10,
   "line_end": 15,
-  "blocks": [{ "lines": [{ "line": 10, "text": "## And back to h1 chapter" }] }],
-  "next_start_line": 13
+  "blocks": [{ "lines": [
+    { "line": 10, "text": "## And back to h1 chapter" },
+    { "line": 11, "text": "back intro" }
+  ] }],
+  "next_start_line": 12
 }
 ```
 
@@ -154,11 +157,11 @@ Rules and edge cases:
 | `tag_note`      | `{ note_id, tag_id }`                                                                                                                                                           | `NoteTag`           |
 | `untag_note`    | `{ note_id, tag_id }`                                                                                                                                                           | `{ success: true }` |
 
-Field-level rules worth knowing before you build a client ([`src/mcp/schemas.ts`](src/mcp/schemas.ts)):
+Field-level rules worth knowing before you build a client ([`src/mcp/schemas.ts`](../src/mcp/schemas.ts)):
 
-- **`parent_id` is required for `create_note`** — a note must be created inside a notebook ([`src/mcp/schemas.ts:81`](src/mcp/schemas.ts:81)). For `edit_note` it is optional (moving a note between notebooks) ([`src/mcp/schemas.ts:102`](src/mcp/schemas.ts:102)).
-- **`icon` must be a JSON-object string** with `emoji`, `name`, and `type` fields, e.g. `"{\"emoji\":\"🧙\",\"name\":\"mage\",\"type\":1}"`, max 100 chars ([`src/mcp/schemas.ts:17-36`](src/mcp/schemas.ts:17)). A plain string or raw object is rejected.
-- **`is_todo` accepts a boolean or any number**; any non-zero number means `true` ([`src/mcp/schemas.ts:7`](src/mcp/schemas.ts:7)).
+- **`parent_id` is required for `create_note`** — a note must be created inside a notebook. For `edit_note` it is optional (moving a note between notebooks).
+- **`icon` must be a JSON-object string** with `emoji`, `name`, and `type` fields, e.g. `"{\"emoji\":\"🧙\",\"name\":\"mage\",\"type\":1}"`, max 100 chars. A plain string or raw object is rejected.
+- **`is_todo` accepts a boolean or any number**; any non-zero number means `true`.
 
 ### `update_note_section`
 
@@ -166,7 +169,7 @@ Replaces a markdown section or only a heading's own content, addressed with the 
 
 - **Address forms.** `section: "0"` targets the preamble (before the first heading, or the whole note if it has no headings). A heading path such as `"1"` or `"2.1"` targets the whole section, replacing the heading line plus its own body lines and **all descendants** until the next heading of the same or higher level. A heading path followed by `.0` (e.g. `"1.0"`, `"2.1.0"`) targets only that heading's own body lines between the heading line and the next heading of any level, keeping the heading line and all descendants untouched. The `.0` suffix is an edit-only address form; `"0.0"` never resolves.
 - **Content and line endings.** `content` is a string (max 1 MB); `content: ""` deletes the addressed span (whole section, own content, or preamble). Replacement content is aligned to the note's line-ending style (LF input becomes CRLF for CRLF notes; CRLF becomes LF for LF notes). Multi-line content may be supplied with `\n` separators and is aligned as a whole. When a heading has no own body lines, content is inserted directly after the heading line.
-- **Write, verify, sync.** The handler fetches `id`, `body`, and `updated_time`, resolves the target, writes only `body` via `updateNote`, re-reads the note, and requires the stored body to equal the expected body; otherwise it fails with `re-read verification failed: stored body does not match expected body; the note may have been modified concurrently`. Sync is triggered with `update_note_section` only after verification succeeds.
+- **Write, verify, sync.** The handler fetches `id`, `body`, and `updated_time`, resolves the target, writes only `body` via `updateNote`, re-reads the note, and requires the stored body to equal the expected body; otherwise it fails with `re-read verification failed: stored body does not match expected body; the note may have been modified concurrently`. When a `SyncManager` is wired, sync is triggered with `update_note_section` only after verification succeeds (the combined container has none and relies on its periodic loop).
 - **Result.** Returns the same shape as `replace_in_note`: `{ updated_time, line_start, line_end, length_before, length_after, changed_lines }`, with 1-based line bounds in the new body, `changed_lines` listing the touched lines, raw body lengths before/after, and `updated_time` read back from the stored note.
 - **Errors.** Invalid paths fail with `Invalid section path "<path>": ...` before fetching the note; absent paths fail with `Section not found: "<path>"`; stale writes fail with the `expected_updated_time` mismatch message below.
 
@@ -179,7 +182,7 @@ Matching and safety rules:
 - **Exact matching on the original body.** Pair mode requires exactly one occurrence unless `replace_all: true`, which replaces every non-overlapping left-to-right occurrence. `replace_all` is rejected together with `replacements`.
 - **Batch mode is all-or-nothing.** Every `old_text` must occur exactly once in the original body, matches are computed simultaneously against the original body, and overlapping ranges are rejected. Nothing is written if any validation or match fails. Errors name the offending index (e.g. `replacements[1]: old_text not found in note body`).
 - **Line endings.** The body style is CRLF iff the body contains `\r\n` and no lone `\n`; otherwise LF (mixed bodies count as LF). `old_text`/`new_text` inputs are aligned to the body style before matching/writing (LF input becomes CRLF for CRLF bodies; `\r\n` becomes `\n` for LF bodies), so CRLF bodies stay CRLF.
-- **Write, verify, sync.** The handler writes only `body` via `updateNote`, re-reads the note, and requires the stored body to equal the expected body; otherwise it fails with `re-read verification failed: stored body does not match expected body; the note may have been modified concurrently`. Sync is triggered with `replace_in_note` only after verification succeeds.
+- **Write, verify, sync.** The handler writes only `body` via `updateNote`, re-reads the note, and requires the stored body to equal the expected body; otherwise it fails with `re-read verification failed: stored body does not match expected body; the note may have been modified concurrently`. When a `SyncManager` is wired, sync is triggered with `replace_in_note` only after verification succeeds (the combined container has none and relies on its periodic loop).
 - **Result.**
   ```json
   {
@@ -191,7 +194,7 @@ Matching and safety rules:
     "changed_lines": [{ "line": 2, "text": "new text" }, { "line": 3, "text": "next line" }]
   }
   ```
-  `line_start`/`line_end` are 1-based inclusive bounds in the new body (batch results report min/max across all replacements). `changed_lines` lists the lines touched by replacement text; for a deletion, the line containing the deletion point is reported with its new text, unless the deletion removes that line entirely (then `changed_lines` is `[]` and `line_end` collapses to `line_start` at the deletion point, as before). `length_before`/`length_after` are raw body lengths in characters (including line-ending characters). `updated_time` is read back from the stored note.
+  `line_start`/`line_end` are 1-based inclusive bounds in the new body (batch results report min/max across all replacements). `changed_lines` lists the lines touched by replacement text; for a deletion, the line containing the deletion point is reported with its new text, unless the deletion removes that line entirely (then `changed_lines` is `[]` and `line_end` collapses to `line_start` at the deletion point). `length_before`/`length_after` are raw body lengths in characters (including line-ending characters). `updated_time` is read back from the stored note.
 - **Errors.** Important failure messages: `old_text not found in note body`; `old_text occurs N times in note body; add surrounding context or set replace_all: true`; `replacements[i]: old_text occurs N times in note body; batch replacements require exactly one occurrence`; `replacements[i] and replacements[j] overlap in note body; no changes written`; `old_text equals new_text`.
 
 ## Optimistic concurrency (`expected_updated_time`)
@@ -209,7 +212,7 @@ Matching and safety rules:
 
 ## The `sync` tool
 
-In the combined container the `sync` tool does **not** trigger a sync. The entrypoint's bash scheduler owns all syncing, and the MCP server is started without a `SyncManager` ([`src/mcp/entry.ts:50-55`](src/mcp/entry.ts:50)). The tool always returns a fixed status ([`src/mcp/tools.ts:587-603`](src/mcp/tools.ts:587)):
+In the combined container the `sync` tool does **not** trigger a sync. The entrypoint's bash scheduler owns all syncing, and the MCP server is started without a `SyncManager` ([`src/mcp/entry.ts`](../src/mcp/entry.ts)). The tool always returns a fixed status ([`src/mcp/tools.ts`](../src/mcp/tools.ts)):
 
 ```json
 {
@@ -218,11 +221,11 @@ In the combined container the `sync` tool does **not** trigger a sync. The entry
 }
 ```
 
-Writes are picked up by the scheduler within one `SYNC_INTERVAL_SECONDS` window; see [`docs/sync.md`](docs/sync.md) and [`docs/architecture.md#component-map`](docs/architecture.md#component-map).
+Writes are picked up by the scheduler within one `SYNC_INTERVAL_SECONDS` window; see [`docs/sync.md`](sync.md) and [`docs/architecture.md#component-map`](architecture.md#component-map).
 
 ## Error response format
 
-When a tool execution fails, the MCP server returns `isError: true` with a single text entry ([`src/mcp/server.ts:16-48`](src/mcp/server.ts:16)):
+When a tool execution fails, the MCP server returns `isError: true` with a single text entry ([`src/mcp/server.ts`](../src/mcp/server.ts)):
 
 ```json
 {
@@ -238,5 +241,5 @@ Two error classes are distinguished:
 
 ## Where to read next
 
-- How the server and its transport are deployed: [`docs/architecture.md`](docs/architecture.md)
-- Running and extending the server locally: [`docs/development.md`](docs/development.md)
+- How the server and its transport are deployed: [`docs/architecture.md`](architecture.md)
+- Running and extending the server locally: [`docs/development.md`](development.md)

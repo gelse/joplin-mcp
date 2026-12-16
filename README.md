@@ -2,7 +2,7 @@
 
 ## What it does
 
-An MCP (Model Context Protocol) server for Joplin. A single Docker container syncs with your Joplin Server and exposes that workspace to MCP-aware clients via 23 tools covering notes, notebooks, tags, search, partial note editing including section updates, line-range and heading/section reading, and sync status. Your AI client can list, read, search, create, edit, replace text in, update sections of, and delete notes, notebooks, and tags, and read note bodies as numbered lines, matching blocks, or sections addressed by markdown outline path; writes persist locally and reach Joplin Server on the next scheduled sync.
+An MCP (Model Context Protocol) server for Joplin. A single Docker container syncs your Joplin Server workspace and exposes 23 tools for notes, notebooks, tags, search, line and section reading, partial and section-level editing, and sync status. Writes persist locally and reach Joplin Server on the next scheduled sync.
 
 ## Where it excels
 
@@ -19,9 +19,9 @@ An MCP (Model Context Protocol) server for Joplin. A single Docker container syn
 - **Not multi-user.** One container serves one Joplin account with one API token.
 - **`sync` does not force a sync.** The `sync` tool returns a status pointer; actual syncing is scheduled by the container entrypoint every `SYNC_INTERVAL_SECONDS`.
 - **`search_notes` has an upstream gap.** Joplin's search index misses notes written through the Data API — see [laurent22/joplin#11631](https://github.com/laurent22/joplin/issues/11631).
-- **Sync needs a compatible client version.** Joplin Server enforces a minimum client version; if the image's pinned Joplin CLI falls behind your server, sync fails silently until you upgrade the image.
+- **Sync needs a compatible client version.** Joplin Server enforces a minimum client version; if the image's pinned Joplin CLI is older than your server requires, sync may not complete even though the CLI exits 0. Upgrade the image — see [`docs/sync.md`](docs/sync.md).
 - **The first destructive sync cannot be prevented.** A known upstream race can damage the profile on its first occurrence; the container limits the damage, it cannot prevent it ([`docs/sync.md`](docs/sync.md)).
-- **No URL-scheme enforcement.** `JOPLIN_SERVER_URL` accepts any valid URL scheme; front the MCP endpoint with TLS yourself if you expose it beyond loopback.
+- **URL scheme is not restricted.** `JOPLIN_SERVER_URL` accepts any valid URL scheme; use HTTPS for your Joplin Server, and put a TLS-terminating reverse proxy in front of the MCP endpoint if you expose it beyond loopback.
 
 ## How to install it via image
 
@@ -40,9 +40,9 @@ docker run -d \
 ```
 
 - The `joplin_data` volume stores the Joplin profile and SQLite database — keep it, or your notes re-sync from scratch on the next start.
-- If Joplin Server runs on the same host, use `https://host.docker.internal:22300` as `JOPLIN_SERVER_URL`.
+- If Joplin Server runs on the same host, use a URL the container can reach (on Docker Desktop, `https://host.docker.internal:22300`; on Linux, the host gateway address or `--add-host=host.docker.internal:host-gateway`).
 - To track unreleased builds, use the `latest-testing` tag instead of `latest`.
-- The container always listens on port 3000; to publish a different host port, change the left side of `-p` (see `MCP_HOST_PORT` below).
+- The container always listens on port 3000; to publish a different host port, change the left side of `-p` (the compose file uses `MCP_HOST_PORT` for this).
 
 ## MCP client configuration
 
