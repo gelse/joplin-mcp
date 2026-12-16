@@ -11,7 +11,7 @@
 
 ## 1. Project Overview
 
-This project provides an MCP (Model Context Protocol) server that wraps the Joplin Data API, exposing 23 tools for note management. As of August 2026, it uses a **single-container architecture** for production Docker deployments:
+This project provides an MCP (Model Context Protocol) server that wraps the Joplin Data API, exposing 23 tools for note management. As of date of the latest release, it uses a **single-container architecture** for production Docker deployments:
 
 - **`joplin-mcp`**: A single combined container that runs the Joplin CLI + Data API (loopback-only on `127.0.0.1:41184`), a bash periodic-sync loop, and the Node.js MCP HTTP server (port 3000). The entrypoint manages graceful shutdown, SIGTERM handling, and child process lifecycle.
 
