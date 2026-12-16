@@ -158,6 +158,32 @@ export const ReplaceInNoteSchema = z.object({
     ),
 });
 
+// === update_note_section ===
+export const UpdateNoteSectionSchema = z.object({
+  note_id: joplinId.describe('The ID of the note to edit'),
+  section: z
+    .string()
+    .min(1)
+    .max(100)
+    .describe(
+      'Outline section path: "0" for the preamble, a heading path such as "2.1" for the whole section including descendants, or a heading path suffixed with ".0" such as "2.1.0" for only that heading\'s own content',
+    ),
+  content: z
+    .string()
+    .max(1_000_000)
+    .describe(
+      'Replacement markdown content for the target section or own-content range; empty string deletes it',
+    ),
+  expected_updated_time: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Optional optimistic-concurrency guard: refuse to write unless the note updated_time matches',
+    ),
+});
+
 // === read_note_lines ===
 export const ReadNoteLinesSchema = z.object({
   note_id: joplinId.describe('The ID of the note to read'),

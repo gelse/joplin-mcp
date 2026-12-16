@@ -15,10 +15,12 @@ import {
 } from '../note-text.js';
 import {
   findMatchingSections,
+  isValidSectionEditPath,
   isValidSectionPath,
   listOutlineSections,
   parseOutline,
   resolveSection,
+  resolveSectionEditTarget,
   type SectionSummary,
 } from '../markdown-outline.js';
 
@@ -509,6 +511,120 @@ export const replaceInNote: ToolHandler<
   }
 
   if (ctx.syncManager) await ctx.syncManager.triggerSync('replace_in_note');
+
+  return {
+    updated_time: stored.updated_time,
+    line_start: outcome.lineStart,
+    line_end: outcome.lineEnd,
+    length_before: originalBody.length,
+    length_after: outcome.body.length,
+    changed_lines: outcome.changedLines,
+  };
+};
+
+export const updateNoteSection: ToolHandler<
+  {
+    note_id: string;
+    section: string;
+    content: string;
+    expected_updated_time?: number;
+  },
+  ReplaceInNoteResult
+> = async (input, ctx) => {
+  if (!isValidSectionEditPath(input.section)) {
+    throw new Error(
+      `Invalid section path "${input.section}": expected "0" or up to 6 dot-separated non-negative integers without leading zeros (for example "2.1" or "1.0.1"), optionally with a trailing ".0" for heading own content`,
+    );
+  }
+
+  const note = await ctx.client.getNote(input.note_id, ['id', 'body', 'updated_time']);
+
+  if (
+    input.expected_updated_time !== undefined &&
+    note.updated_time !== input.expected_updated_time
+  ) {
+    throw new Error(
+      `expected_updated_time mismatch: note updated_time is ${note.updated_time}, expected ${input.expected_updated_time}; no changes written`,
+    );
+  }
+
+  const originalBody = note.body ?? '';
+  const parsed = parseOutline(originalBody);
+  const target = resolveSectionEditTarget(parsed, input.section);
+  if (!target) {
+    throw new Error(`Section not found: "${input.section}"`);
+  }
+
+  const style = detectLineEnding(originalBody);
+  const replacement = alignLineEndings(input.content, style);
+  const lines = parsed.lines;
+  const lineCount = lines.length;
+  const hasRange = target.endLine >= target.startLine;
+  const edits: SpanEdit[] = [];
+
+  if (hasRange) {
+    const start = lines[target.startLine - 1].start;
+    const endsAtEof = target.endLine === lineCount;
+    let end: number;
+    let newText: string;
+
+    if (endsAtEof) {
+      end = originalBody.length;
+      const hadTrailingEol = originalBody.endsWith('\n');
+      if (replacement.length === 0) {
+        newText = '';
+      } else if (hadTrailingEol && !replacement.endsWith(style)) {
+        newText = replacement + style;
+      } else {
+        newText = replacement;
+      }
+    } else {
+      end = lines[target.endLine].start;
+      if (replacement.length === 0) {
+        newText = '';
+      } else {
+        newText = replacement.endsWith(style) ? replacement : replacement + style;
+      }
+    }
+
+    edits.push({ start, end, newText });
+  } else if (replacement.length > 0) {
+    if (target.ownContentOnly && target.headingLine !== undefined) {
+      const heading = target.headingLine;
+      if (heading < lineCount) {
+        const offset = lines[heading].start;
+        const newText = replacement.endsWith(style) ? replacement : replacement + style;
+        edits.push({ start: offset, end: offset, newText });
+      } else {
+        const hadTrailingEol = originalBody.endsWith('\n');
+        const offset = originalBody.length;
+        if (hadTrailingEol) {
+          const newText = replacement.endsWith(style) ? replacement : replacement + style;
+          edits.push({ start: offset, end: offset, newText });
+        } else {
+          edits.push({ start: offset, end: offset, newText: style + replacement });
+        }
+      }
+    } else if (lineCount === 0) {
+      edits.push({ start: 0, end: originalBody.length, newText: replacement });
+    } else {
+      const newText = replacement.endsWith(style) ? replacement : replacement + style;
+      edits.push({ start: 0, end: 0, newText });
+    }
+  }
+
+  const outcome = applySpanEdits(originalBody, edits);
+
+  await ctx.client.updateNote(input.note_id, { body: outcome.body });
+
+  const stored = await ctx.client.getNote(input.note_id, ['id', 'body', 'updated_time']);
+  if ((stored.body ?? '') !== outcome.body) {
+    throw new Error(
+      're-read verification failed: stored body does not match expected body; the note may have been modified concurrently',
+    );
+  }
+
+  if (ctx.syncManager) await ctx.syncManager.triggerSync('update_note_section');
 
   return {
     updated_time: stored.updated_time,

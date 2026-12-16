@@ -15,6 +15,7 @@ import {
   CreateFolderSchema,
   EditNoteSchema,
   ReplaceInNoteSchema,
+  UpdateNoteSectionSchema,
   EditFolderSchema,
   CreateTagSchema,
   TagNoteSchema,
@@ -39,6 +40,7 @@ import {
   createFolder,
   editNote,
   replaceInNote,
+  updateNoteSection,
   editFolder,
   createTag,
   tagNote,
@@ -147,6 +149,12 @@ const TOOLS: Record<string, RegisteredTool> = {
     description: "Edit a note body by exact text replacement without rewriting the whole body. Provide either old_text/new_text (with optional replace_all) or up to 50 replacements applied all-or-nothing. Optional expected_updated_time guards against concurrent edits. Returns changed lines with line numbers, line bounds, body lengths, and the new updated_time.",
     schema: ReplaceInNoteSchema,
     handler: replaceInNote,
+  },
+  update_note_section: {
+    name: "update_note_section",
+    description: "Replace a markdown note section addressed by outline path: \"0\" replaces the preamble, a heading path like \"2.1\" replaces the whole section including descendants, and a heading path suffixed with \".0\" like \"2.1.0\" replaces only that heading's own content while keeping the heading line and descendant sub-sections. Optional expected_updated_time guards against concurrent edits. Writes only the changed body, verifies the read-back, triggers sync, and returns changed lines with line bounds, body lengths, and the new updated_time.",
+    schema: UpdateNoteSectionSchema,
+    handler: updateNoteSection,
   },
   edit_folder: {
     name: "edit_folder",

@@ -33,7 +33,7 @@ make test-integration
 ./scripts/run-integration-tests.sh
 ```
 
-Covered: MCP connection and tool discovery (22 tools), note CRUD, folder CRUD, search and tag operations, error handling and validation. Reports: `reports/container/junit.xml` plus container logs in `reports/container/`.
+Covered: MCP connection and tool discovery (23 tools), note CRUD, folder CRUD, search and tag operations, error handling and validation. Reports: `reports/container/junit.xml` plus container logs in `reports/container/`.
 
 The runner script resolves the `joplin-mcp` service's container ID from the compose project (`docker compose ps -q -a`) and exports it as `JOPLIN_CONTAINER` ([`scripts/run-integration-tests.sh:26-31`](scripts/run-integration-tests.sh:26)), so the stack never collides with a locally running dev stack or concurrent CI jobs. If you run vitest directly without the script, set `JOPLIN_CONTAINER` yourself — the built-in `joplin-mcp` default only resolves if a container is actually named `joplin-mcp`.
 

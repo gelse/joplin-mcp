@@ -50,6 +50,15 @@ interface ReadNoteLinesResult {
   next_start_line?: number;
 }
 
+interface UpdateNoteSectionResult {
+  updated_time: number;
+  line_start: number;
+  line_end: number;
+  length_before: number;
+  length_after: number;
+  changed_lines: LineEntry[];
+}
+
 interface CallToolResult {
   content: Array<{ type: string; text: string }>;
   isError?: boolean;
@@ -459,5 +468,133 @@ describe('find_sections', () => {
     });
     expect(tooShort.isError).toBe(true);
     expect(tooShort.content[0].text.toLowerCase()).toContain('validation error');
+  });
+});
+
+describe('update_note_section', () => {
+  it('updates only a heading own content with a .0 path, keeping the heading and descendants', async () => {
+    const note = await createFixtureNote(SECTION_FIXTURE);
+
+    const result = await callTool<UpdateNoteSectionResult>(client, 'update_note_section', {
+      note_id: note.id,
+      section: '1.1.0',
+      content: 'rewritten detail\nextra detail',
+    });
+
+    expect(result.changed_lines).toEqual([
+      { line: 6, text: 'rewritten detail' },
+      { line: 7, text: 'extra detail' },
+    ]);
+
+    const updated = await callTool<NoteResult>(client, 'read_note', { note_id: note.id });
+    expect(updated.body).toBe(
+      [
+        'Preamble intro',
+        'with two lines.',
+        '# Chapter One',
+        'opening line',
+        '## Details',
+        'rewritten detail',
+        'extra detail',
+        '### Deep Dive',
+        'deep text',
+        '## Back',
+        'back text',
+        '# Chapter Two',
+        'chapter two body',
+      ].join('\n'),
+    );
+
+    const deep = await callTool<ReadNoteSectionResult>(client, 'read_note_section', {
+      note_id: note.id,
+      section: '1.1.1',
+    });
+    expect(deep.blocks[0].lines).toEqual(
+      expect.arrayContaining([expect.objectContaining({ text: '### Deep Dive' })]),
+    );
+  });
+
+  it('replaces a whole section including descendants and deletes descendants with the old content', async () => {
+    const note = await createFixtureNote(SECTION_FIXTURE);
+
+    await callTool<UpdateNoteSectionResult>(client, 'update_note_section', {
+      note_id: note.id,
+      section: '1',
+      content: '# Replacement\nfresh body',
+    });
+
+    const updated = await callTool<NoteResult>(client, 'read_note', { note_id: note.id });
+    expect(updated.body).toBe(
+      [
+        'Preamble intro',
+        'with two lines.',
+        '# Replacement',
+        'fresh body',
+        '# Chapter Two',
+        'chapter two body',
+      ].join('\n'),
+    );
+
+    const outline = await callTool<SectionsResult>(client, 'list_sections', { note_id: note.id });
+    expect(outline.sections).toEqual([
+      { path: '1', title: 'Replacement', line: 3 },
+      { path: '2', title: 'Chapter Two', line: 5 },
+    ]);
+  });
+
+  it('replaces the preamble and deletes it with empty content', async () => {
+    const note = await createFixtureNote(SECTION_FIXTURE);
+
+    await callTool<UpdateNoteSectionResult>(client, 'update_note_section', {
+      note_id: note.id,
+      section: '0',
+      content: 'New preamble',
+    });
+    let updated = await callTool<NoteResult>(client, 'read_note', { note_id: note.id });
+    expect(updated.body?.startsWith('New preamble\n# Chapter One\n')).toBe(true);
+
+    await callTool<UpdateNoteSectionResult>(client, 'update_note_section', {
+      note_id: note.id,
+      section: '0',
+      content: '',
+    });
+    updated = await callTool<NoteResult>(client, 'read_note', { note_id: note.id });
+    expect(updated.body?.startsWith('# Chapter One\n')).toBe(true);
+  });
+
+  it('refuses a write on expected_updated_time mismatch and leaves the note unchanged', async () => {
+    const note = await createFixtureNote(SECTION_FIXTURE);
+    const mismatch = await callToolRaw('update_note_section', {
+      note_id: note.id,
+      section: '1',
+      content: 'should not be written',
+      expected_updated_time: 1,
+    });
+    expect(mismatch.isError).toBe(true);
+    expect(mismatch.content[0].text).toContain('expected_updated_time mismatch');
+    expect(mismatch.content[0].text).toContain('no changes written');
+
+    const unchanged = await callTool<NoteResult>(client, 'read_note', { note_id: note.id });
+    expect(unchanged.body).toBe(SECTION_FIXTURE);
+  });
+
+  it('surfaces malformed and unknown section paths as tool errors', async () => {
+    const note = await createFixtureNote(SECTION_FIXTURE);
+
+    const malformed = await callToolRaw('update_note_section', {
+      note_id: note.id,
+      section: '01',
+      content: 'x',
+    });
+    expect(malformed.isError).toBe(true);
+    expect(malformed.content[0].text).toContain('Invalid section path');
+
+    const unknown = await callToolRaw('update_note_section', {
+      note_id: note.id,
+      section: '9.0',
+      content: 'x',
+    });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.content[0].text).toContain('Section not found: "9.0"');
   });
 });

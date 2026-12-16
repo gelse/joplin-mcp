@@ -4,7 +4,7 @@ Reader: an MCP client integrator wiring AI assistants to this server — which t
 
 ## Tool overview
 
-The server exposes 22 tools, registered in [`src/mcp/tool-registry.ts:60-194`](src/mcp/tool-registry.ts:60):
+The server exposes 23 tools, registered in [`src/mcp/tool-registry.ts:62-202`](src/mcp/tool-registry.ts:62):
 
 | Tool             | Description                                    | Writes? |
 | ---------------- | ---------------------------------------------- | ------- |
@@ -23,6 +23,7 @@ The server exposes 22 tools, registered in [`src/mcp/tool-registry.ts:60-194`](s
 | `create_folder`  | Create a new notebook                          | **Yes** |
 | `edit_note`      | Edit an existing note                          | **Yes** |
 | `replace_in_note` | Replace exact text in a note body              | **Yes** |
+| `update_note_section` | Replace a section or a heading's own content | **Yes** |
 | `edit_folder`    | Edit an existing folder                        | **Yes** |
 | `create_tag`     | Create a new tag                               | **Yes** |
 | `tag_note`       | Apply a tag to a note                          | **Yes** |
@@ -55,14 +56,14 @@ All input is validated with [Zod](https://zod.dev/) schemas ([`src/mcp/schemas.t
 
 ### Heading and section model
 
-`read_note_section`, `list_sections` and `find_sections` share one pure markdown outline scanner ([`src/markdown-outline.ts`](src/markdown-outline.ts)), implemented without an external markdown dependency:
+`read_note_section`, `list_sections`, `find_sections` and `update_note_section` share one pure markdown outline scanner ([`src/markdown-outline.ts`](src/markdown-outline.ts)), implemented without an external markdown dependency:
 
 - **ATX headings only**: 0–3 leading spaces, 1–6 `#`, then a space/tab or end of line. `#hashtag`, `#1`, 7+ hashes and 4-space-indented lines are not headings. Setext headings (`Title` followed by `===`/`---`) are **not supported**.
 - **Titles**: leading/trailing spaces and tabs are trimmed; an optional closing sequence of `#`s preceded by a space/tab is stripped (`## Title ##` → `Title`). A line containing only hashes (`#`, `##  `) is an empty heading with title `""`. `# Title#` keeps `Title#`; `# Title ## extra` keeps `Title ## extra`.
 - **Context restrictions**: `\# ...`, headings inside blockquotes/lists (`> # x`, `- # x`, `1. # x`) are not headings. Lines inside backtick or tilde fenced code blocks (` ``` ` / `~~~`, 3+ chars, up to 3 leading spaces) are skipped; a closing fence must use the same character, be at least as long as the opener, and have only trailing whitespace (an unclosed fence runs to EOF). For backtick fences, an info string containing a backtick does not open a fence.
 - **CRLF**: trailing `\r` is stripped from each line (same POSIX line model as `read_note_lines`); heading titles and line numbers are unaffected.
-- **Outline paths**: path depth equals the raw markdown heading level (1–6). Skipped ancestor levels are written as `0`, so `# A` + `### B` → `1`, `1.0.1`, and a document starting with `##` → `0.1` (`###` → `0.0.1`). Sibling counters count real headings at that level under the nearest preceding lower-level heading (`# A`, `### B`, `## C` → `1`, `1.0.1`, `1.1`). Exact `"0"` means the **preamble** (lines before the first heading, or the whole note when there are no headings). Synthetic paths such as `1.0` or `0.0` never resolve.
-- **Path grammar**: `"0"`, or 1–6 dot-separated components each matching `0` or `[1-9][0-9]*` (no leading zeros, whitespace, empty components, or more than 6 components). Syntax is validated independently of the note; malformed paths fail with `Invalid section path "<path>": ...` before the note is fetched. Well-formed but absent paths fail with `Section not found: "<path>"`.
+- **Outline paths**: path depth equals the raw markdown heading level (1–6). Skipped ancestor levels are written as `0`, so `# A` + `### B` → `1`, `1.0.1`, and a document starting with `##` → `0.1` (`###` → `0.0.1`). Sibling counters count real headings at that level under the nearest preceding lower-level heading (`# A`, `### B`, `## C` → `1`, `1.0.1`, `1.1`). Exact `"0"` means the **preamble** (lines before the first heading, or the whole note when there are no headings). Synthetic paths such as `1.0` or `0.0` never resolve as outline paths for the read tools. `update_note_section` additionally accepts a trailing `.0` edit address (a valid heading path plus `.0`) to target that heading's own body lines without its heading or descendants; `.0` alone (`0.0`) and other synthetic paths do not resolve.
+- **Path grammar**: for read tools, `"0"`, or 1–6 dot-separated components each matching `0` or `[1-9][0-9]*` (no leading zeros, whitespace, empty components, or more than 6 components). For `update_note_section`, the same grammar plus a valid heading path followed by `.0` (up to 7 components, final component `0`) to address the heading's own content; `"0"` remains the preamble. Syntax is validated independently of the note. Malformed paths fail with `Invalid section path "<path>": ...` before the note is fetched. Well-formed but absent paths fail with `Section not found: "<path>"`.
 - **Section span**: a heading section starts at its heading line and includes all descendants until the line before the next heading of the **same or higher** markdown level (or EOF). Its **owned lines** are its heading line plus its own body lines until the next heading of **any** level; descendant content is not owned by the ancestor. The preamble owns all lines before the first heading.
 - **Line bounds**: `line_start`/`line_end` are 1-based inclusive bounds; a zero-line preamble (empty note, or note starting with a heading) emits `blocks: []` and omits both fields. Heading sections always include their heading line.
 
@@ -147,6 +148,7 @@ Rules and edge cases:
 | `create_folder` | `{ title (1–500 chars), parent_id? (32-char hex), icon? (JSON-object string) }`                                                                                                 | `Folder`            |
 | `edit_note`     | `{ note_id (required), title?, parent_id?, body?, author?, source_url?, is_todo?, todo_due?, expected_updated_time? }`                                                          | `Note`              |
 | `replace_in_note` | `{ note_id, old_text?, new_text?, replacements?, replace_all?, expected_updated_time? }`                                                                                      | `{ updated_time, line_start, line_end, length_before, length_after, changed_lines: { line, text }[] }` |
+| `update_note_section` | `{ note_id, section, content, expected_updated_time? }`                                                                                                                       | `{ updated_time, line_start, line_end, length_before, length_after, changed_lines: { line, text }[] }` |
 | `edit_folder`   | `{ folder_id (required), title?, parent_id?, icon? }`                                                                                                                           | `Folder`            |
 | `create_tag`    | `{ title (1–200 chars) }`                                                                                                                                                       | `Tag`               |
 | `tag_note`      | `{ note_id, tag_id }`                                                                                                                                                           | `NoteTag`           |
@@ -157,6 +159,16 @@ Field-level rules worth knowing before you build a client ([`src/mcp/schemas.ts`
 - **`parent_id` is required for `create_note`** — a note must be created inside a notebook ([`src/mcp/schemas.ts:81`](src/mcp/schemas.ts:81)). For `edit_note` it is optional (moving a note between notebooks) ([`src/mcp/schemas.ts:102`](src/mcp/schemas.ts:102)).
 - **`icon` must be a JSON-object string** with `emoji`, `name`, and `type` fields, e.g. `"{\"emoji\":\"🧙\",\"name\":\"mage\",\"type\":1}"`, max 100 chars ([`src/mcp/schemas.ts:17-36`](src/mcp/schemas.ts:17)). A plain string or raw object is rejected.
 - **`is_todo` accepts a boolean or any number**; any non-zero number means `true` ([`src/mcp/schemas.ts:7`](src/mcp/schemas.ts:7)).
+
+### `update_note_section`
+
+Replaces a markdown section or only a heading's own content, addressed with the same heading paths as `read_note_section` plus a trailing `.0` edit address:
+
+- **Address forms.** `section: "0"` targets the preamble (before the first heading, or the whole note if it has no headings). A heading path such as `"1"` or `"2.1"` targets the whole section, replacing the heading line plus its own body lines and **all descendants** until the next heading of the same or higher level. A heading path followed by `.0` (e.g. `"1.0"`, `"2.1.0"`) targets only that heading's own body lines between the heading line and the next heading of any level, keeping the heading line and all descendants untouched. The `.0` suffix is an edit-only address form; `"0.0"` never resolves.
+- **Content and line endings.** `content` is a string (max 1 MB); `content: ""` deletes the addressed span (whole section, own content, or preamble). Replacement content is aligned to the note's line-ending style (LF input becomes CRLF for CRLF notes; CRLF becomes LF for LF notes). Multi-line content may be supplied with `\n` separators and is aligned as a whole. When a heading has no own body lines, content is inserted directly after the heading line.
+- **Write, verify, sync.** The handler fetches `id`, `body`, and `updated_time`, resolves the target, writes only `body` via `updateNote`, re-reads the note, and requires the stored body to equal the expected body; otherwise it fails with `re-read verification failed: stored body does not match expected body; the note may have been modified concurrently`. Sync is triggered with `update_note_section` only after verification succeeds.
+- **Result.** Returns the same shape as `replace_in_note`: `{ updated_time, line_start, line_end, length_before, length_after, changed_lines }`, with 1-based line bounds in the new body, `changed_lines` listing the touched lines, raw body lengths before/after, and `updated_time` read back from the stored note.
+- **Errors.** Invalid paths fail with `Invalid section path "<path>": ...` before fetching the note; absent paths fail with `Section not found: "<path>"`; stale writes fail with the `expected_updated_time` mismatch message below.
 
 ### `replace_in_note`
 
@@ -184,7 +196,7 @@ Matching and safety rules:
 
 ## Optimistic concurrency (`expected_updated_time`)
 
-Both `replace_in_note` and `edit_note` accept an optional `expected_updated_time` (integer ≥ 0, unix milliseconds). When supplied, the handler fetches the note and compares the stored `updated_time` strictly; on mismatch it aborts with `expected_updated_time mismatch: note updated_time is <actual>, expected <expected>; no changes written` and performs no write or sync. When omitted, behaviour is unchanged.
+`replace_in_note`, `update_note_section`, and `edit_note` accept an optional `expected_updated_time` (integer ≥ 0, unix milliseconds). When supplied, the handler fetches the note and compares the stored `updated_time` strictly; on mismatch it aborts with `expected_updated_time mismatch: note updated_time is <actual>, expected <expected>; no changes written` and performs no write or sync. When omitted, behaviour is unchanged.
 
 **Known limitation:** the Joplin Data API offers no compare-and-swap update. There is an unavoidable race between the guard/read and the subsequent write, and between the write and read-back verification; the server does not retry or lock against concurrent writers. Use `expected_updated_time` to catch stale edits early, not as a hard concurrency guarantee.
 

@@ -10,6 +10,7 @@ import {
   CreateFolderSchema,
   EditNoteSchema,
   ReplaceInNoteSchema,
+  UpdateNoteSectionSchema,
   ReadNoteLinesSchema,
   ReadNoteSectionSchema,
   ListSectionsSchema,
@@ -1195,6 +1196,91 @@ describe('ListSectionsSchema', () => {
     expect(ListSectionsSchema.parse({ note_id: VALID_ID_A, unknown: 1 })).toEqual({
       note_id: VALID_ID_A,
     });
+  });
+});
+
+// =============================================================================
+// Schema: UpdateNoteSectionSchema
+// =============================================================================
+describe('UpdateNoteSectionSchema', () => {
+  it('accepts required fields and optional expected_updated_time', () => {
+    expect(
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '1.0',
+        content: 'new content',
+      }),
+    ).toEqual({ note_id: VALID_ID_A, section: '1.0', content: 'new content' });
+    expect(
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '0',
+        content: '',
+        expected_updated_time: 123,
+      }),
+    ).toEqual({
+      note_id: VALID_ID_A,
+      section: '0',
+      content: '',
+      expected_updated_time: 123,
+    });
+  });
+
+  it('accepts section and content at length bounds', () => {
+    expect(
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '1'.repeat(100),
+        content: 'x'.repeat(1_000_000),
+      }).section,
+    ).toHaveLength(100);
+  });
+
+  it('rejects missing fields, invalid IDs and out-of-range bounds', () => {
+    expect(() => UpdateNoteSectionSchema.parse({ section: '1', content: 'x' })).toThrow();
+    expect(() => UpdateNoteSectionSchema.parse({ note_id: VALID_ID_A, content: 'x' })).toThrow();
+    expect(() => UpdateNoteSectionSchema.parse({ note_id: VALID_ID_A, section: '1' })).toThrow();
+    expect(() =>
+      UpdateNoteSectionSchema.parse({ note_id: 'not-an-id', section: '1', content: 'x' }),
+    ).toThrow();
+    expect(() =>
+      UpdateNoteSectionSchema.parse({ note_id: VALID_ID_A, section: '', content: 'x' }),
+    ).toThrow();
+    expect(() =>
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: 'x'.repeat(101),
+        content: 'x',
+      }),
+    ).toThrow();
+    expect(() =>
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '1',
+        content: 'x'.repeat(1_000_001),
+      }),
+    ).toThrow();
+    for (const expectedUpdatedTime of [-1, 1.5, '1']) {
+      expect(() =>
+        UpdateNoteSectionSchema.parse({
+          note_id: VALID_ID_A,
+          section: '1',
+          content: 'x',
+          expected_updated_time: expectedUpdatedTime,
+        }),
+      ).toThrow();
+    }
+  });
+
+  it('strips unknown properties', () => {
+    expect(
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '1',
+        content: 'x',
+        unknown: true,
+      }),
+    ).toEqual({ note_id: VALID_ID_A, section: '1', content: 'x' });
   });
 });
 
