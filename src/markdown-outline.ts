@@ -218,6 +218,79 @@ export function resolveSection(parsed: ParsedOutline, path: string): SectionInfo
   return parsed.sections.find((section) => section.level > 0 && section.path === path);
 }
 
+/**
+ * Validate an edit-addressing path: the normal section syntax plus a trailing
+ * `.0` own-content form (e.g. `1.0`, `2.1.0`). The extra component allows the
+ * own-content form of a level-6 heading path (7 components total).
+ */
+export function isValidSectionEditPath(path: string): boolean {
+  if (isValidSectionPath(path)) return true;
+  const parts = path.split('.');
+  if (parts.length !== 7 || parts[6] !== '0') return false;
+  return isValidSectionPath(parts.slice(0, 6).join('.'));
+}
+
+export interface SectionEditTarget {
+  /** Resolved edit path as supplied by the caller */
+  path: string;
+  /** Heading title, or "" for the preamble */
+  title: string;
+  /** True when a trailing `.0` selects only the heading's own body (heading line excluded) */
+  ownContentOnly: boolean;
+  /** 1-based first line to replace (inclusive); > endLine when the range is empty */
+  startLine: number;
+  /** 1-based last line to replace (inclusive) */
+  endLine: number;
+  /** Heading line for own-content targets (used when the own-content range is empty) */
+  headingLine?: number;
+}
+
+/**
+ * Resolve an update target. `"0"` is the preamble; a real heading path selects
+ * the whole section including descendants; a heading path suffixed with `.0`
+ * selects only that heading's own body lines (excluding the heading line and
+ * any descendant sections).
+ */
+export function resolveSectionEditTarget(
+  parsed: ParsedOutline,
+  path: string,
+): SectionEditTarget | undefined {
+  if (path === '0') {
+    const preamble = parsed.sections[0];
+    return {
+      path: '0',
+      title: '',
+      ownContentOnly: false,
+      startLine: preamble.startLine,
+      endLine: preamble.endLine,
+    };
+  }
+
+  if (path.endsWith('.0')) {
+    const prefix = path.slice(0, -2);
+    const heading = parsed.sections.find((section) => section.level > 0 && section.path === prefix);
+    if (!heading) return undefined;
+    return {
+      path,
+      title: heading.title,
+      ownContentOnly: true,
+      startLine: heading.line + 1,
+      endLine: heading.ownedEndLine,
+      headingLine: heading.line,
+    };
+  }
+
+  const section = resolveSection(parsed, path);
+  if (!section || section.level === 0) return undefined;
+  return {
+    path,
+    title: section.title,
+    ownContentOnly: false,
+    startLine: section.startLine,
+    endLine: section.endLine,
+  };
+}
+
 /** List heading sections in document order, optionally capped by path depth (= heading level). */
 export function listOutlineSections(parsed: ParsedOutline, depth?: number): SectionSummary[] {
   return parsed.headings

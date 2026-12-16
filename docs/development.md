@@ -43,8 +43,8 @@ src/
 └── mcp/
     ├── entry.ts           # MCP HTTP server entrypoint
     ├── server.ts          # MCP server setup (stdio + StreamableHTTP transport)
-    ├── schemas.ts         # Zod validation schemas for all 22 tools
-    ├── tools.ts           # 22 tool handler implementations
+    ├── schemas.ts         # Zod validation schemas for all 23 tools
+    ├── tools.ts           # 23 tool handler implementations
     └── tool-registry.ts   # Tool registration and dispatch
 tests/
 ├── cli-executor.test.ts   # CLI executor tests

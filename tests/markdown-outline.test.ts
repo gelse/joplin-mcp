@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   findMatchingSections,
+  isValidSectionEditPath,
   isValidSectionPath,
   listOutlineSections,
   parseOutline,
   resolveSection,
+  resolveSectionEditTarget,
 } from '../src/markdown-outline.js';
 
 const headingSummary = (body: string) =>
@@ -731,5 +733,117 @@ describe('findMatchingSections', () => {
 
   it('returns an empty list for an empty or whitespace search string', () => {
     expect(findMatchingSections(parseOutline(fixture), '')).toEqual([]);
+  });
+});
+
+describe('section edit addressing', () => {
+  it('accepts normal paths plus the trailing .0 own-content form and rejects malformed paths', () => {
+    for (const path of ['0', '1', '2.1', '1.0.1', '1.0', '2.1.0', '1.0.0.0.0.1.0']) {
+      expect(isValidSectionEditPath(path)).toBe(true);
+    }
+    for (const path of ['', '.0', '1.', '01', '1.0.0.0.0.1.0.0', '1.00', '1.a', 'x']) {
+      expect(isValidSectionEditPath(path)).toBe(false);
+    }
+  });
+
+  it('resolves preamble and whole-section targets', () => {
+    const parsed = parseOutline(WORKED_EXAMPLE);
+
+    expect(resolveSectionEditTarget(parsed, '0')).toEqual({
+      path: '0',
+      title: '',
+      ownContentOnly: false,
+      startLine: 1,
+      endLine: 2,
+    });
+    expect(resolveSectionEditTarget(parsed, '2')).toEqual({
+      path: '2',
+      title: 'The second chapter',
+      ownContentOnly: false,
+      startLine: 5,
+      endLine: 16,
+    });
+    expect(resolveSectionEditTarget(parsed, '2.2')).toEqual({
+      path: '2.2',
+      title: 'And back to h1 chapter',
+      ownContentOnly: false,
+      startLine: 13,
+      endLine: 16,
+    });
+  });
+
+  it('resolves trailing .0 targets to the heading own body lines', () => {
+    const parsed = parseOutline(WORKED_EXAMPLE);
+
+    expect(resolveSectionEditTarget(parsed, '1.0')).toEqual({
+      path: '1.0',
+      title: 'The first chapter',
+      ownContentOnly: true,
+      startLine: 4,
+      endLine: 4,
+      headingLine: 3,
+    });
+    expect(resolveSectionEditTarget(parsed, '2.0')).toEqual({
+      path: '2.0',
+      title: 'The second chapter',
+      ownContentOnly: true,
+      startLine: 6,
+      endLine: 6,
+      headingLine: 5,
+    });
+    expect(resolveSectionEditTarget(parsed, '2.2.0')).toEqual({
+      path: '2.2.0',
+      title: 'And back to h1 chapter',
+      ownContentOnly: true,
+      startLine: 14,
+      endLine: 14,
+      headingLine: 13,
+    });
+  });
+
+  it('reports an empty own-content range when a heading is followed directly by a sub-heading or EOF', () => {
+    const parsed = parseOutline('# Parent\n## Child\nbody');
+    expect(resolveSectionEditTarget(parsed, '1.0')).toEqual({
+      path: '1.0',
+      title: 'Parent',
+      ownContentOnly: true,
+      startLine: 2,
+      endLine: 1,
+      headingLine: 1,
+    });
+
+    const eof = parseOutline('# Only');
+    expect(resolveSectionEditTarget(eof, '1.0')).toEqual({
+      path: '1.0',
+      title: 'Only',
+      ownContentOnly: true,
+      startLine: 2,
+      endLine: 1,
+      headingLine: 1,
+    });
+  });
+
+  it('reports an empty preamble range before a leading heading or in an empty note', () => {
+    expect(resolveSectionEditTarget(parseOutline('# Heading'), '0')).toEqual({
+      path: '0',
+      title: '',
+      ownContentOnly: false,
+      startLine: 1,
+      endLine: 0,
+    });
+    expect(resolveSectionEditTarget(parseOutline(''), '0')).toEqual({
+      path: '0',
+      title: '',
+      ownContentOnly: false,
+      startLine: 1,
+      endLine: 0,
+    });
+  });
+
+  it('returns undefined for absent paths, absent own-content prefixes and synthetic 0.0', () => {
+    const parsed = parseOutline(WORKED_EXAMPLE);
+    for (const path of ['9', '9.0', '1.9.0', '0.0', '1.0.0']) {
+      expect(resolveSectionEditTarget(parsed, path)).toBeUndefined();
+    }
   });
 });
