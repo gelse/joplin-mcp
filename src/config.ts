@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { GuardedString } from './guarded-string.js';
 import { ConfigError } from './errors.js';
+import {
+  DEFAULT_MAX_CHANGED_LINES,
+  DEFAULT_MAX_CONTEXT_WORDS,
+  DEFAULT_MAX_EXCERPT_CHARS,
+} from './note-text.js';
 
 const configSchema = z.object({
   joplinServerUrl: z
@@ -41,6 +46,24 @@ const configSchema = z.object({
     .positive()
     .default(300)
     .describe('SYNC_INTERVAL_SECONDS'),
+  editMaxChangedLines: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .default(DEFAULT_MAX_CHANGED_LINES)
+    .describe('EDIT_MAX_CHANGED_LINES'),
+  editMaxContextWords: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .default(DEFAULT_MAX_CONTEXT_WORDS)
+    .describe('EDIT_MAX_CONTEXT_WORDS'),
+  editMaxExcerptChars: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .default(DEFAULT_MAX_EXCERPT_CHARS)
+    .describe('EDIT_MAX_EXCERPT_CHARS'),
 });
 
 export type Config = z.infer<typeof configSchema>;
@@ -55,6 +78,11 @@ export function parseConfig(): Config {
     joplinCoreUrl: process.env['JOPLIN_CORE_URL'],
     logLevel: process.env['LOG_LEVEL'],
     syncIntervalSeconds: process.env['SYNC_INTERVAL_SECONDS'],
+    // An empty value is treated as unset so it falls back to the default
+    // instead of coercing to 0 (which is a valid, "return nothing" value).
+    editMaxChangedLines: process.env['EDIT_MAX_CHANGED_LINES'] || undefined,
+    editMaxContextWords: process.env['EDIT_MAX_CONTEXT_WORDS'] || undefined,
+    editMaxExcerptChars: process.env['EDIT_MAX_EXCERPT_CHARS'] || undefined,
   };
 
   const result = configSchema.safeParse(env);
@@ -73,7 +101,10 @@ export function parseConfig(): Config {
         `  JOPLIN_CORE_URL (set internally by the entrypoint; not operator-facing)\n` +
         `  JOPLIN_DATA_API_PORT (optional, default: 41184)\n` +
         `  LOG_LEVEL (optional, default: "info")\n` +
-        `  SYNC_INTERVAL_SECONDS (optional, default: 300)`,
+        `  SYNC_INTERVAL_SECONDS (optional, default: 300)\n` +
+        `  EDIT_MAX_CHANGED_LINES (optional, default: ${DEFAULT_MAX_CHANGED_LINES})\n` +
+        `  EDIT_MAX_CONTEXT_WORDS (optional, default: ${DEFAULT_MAX_CONTEXT_WORDS})\n` +
+        `  EDIT_MAX_EXCERPT_CHARS (optional, default: ${DEFAULT_MAX_EXCERPT_CHARS})`,
     );
   }
 

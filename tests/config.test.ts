@@ -8,6 +8,9 @@ const ENV_VARS = [
   'JOPLIN_DATA_API_PORT',
   'LOG_LEVEL',
   'SYNC_INTERVAL_SECONDS',
+  'EDIT_MAX_CHANGED_LINES',
+  'EDIT_MAX_CONTEXT_WORDS',
+  'EDIT_MAX_EXCERPT_CHARS',
 ] as const;
 
 function saveEnv(): Record<string, string | undefined> {
@@ -62,6 +65,9 @@ describe('Config Parser', () => {
     expect(config.dataApiPort).toBe(41184);
     expect(config.logLevel).toBe('info');
     expect(config.syncIntervalSeconds).toBe(300);
+    expect(config.editMaxChangedLines).toBe(30);
+    expect(config.editMaxContextWords).toBe(10);
+    expect(config.editMaxExcerptChars).toBe(500);
   });
 
   it('should use custom port and settings', async () => {
@@ -80,6 +86,40 @@ describe('Config Parser', () => {
     expect(config.logLevel).toBe('debug');
     expect(config.syncIntervalSeconds).toBe(120);
   });
+  it('should parse edit response limit overrides including zero', async () => {
+    process.env['JOPLIN_SERVER_URL'] = 'https://joplin.example.com/';
+    process.env['JOPLIN_USERNAME'] = 'test@example.com';
+    process.env['JOPLIN_PASSWORD'] = 'dummy-password';
+    process.env['JOPLIN_API_TOKEN'] = 'test-api-token-12345';
+    process.env['EDIT_MAX_CHANGED_LINES'] = '0';
+    process.env['EDIT_MAX_CONTEXT_WORDS'] = '5';
+    process.env['EDIT_MAX_EXCERPT_CHARS'] = '1200';
+
+    const { parseConfig } = await import('../src/config.js');
+    const config = parseConfig();
+
+    expect(config.editMaxChangedLines).toBe(0);
+    expect(config.editMaxContextWords).toBe(5);
+    expect(config.editMaxExcerptChars).toBe(1200);
+  });
+
+  it('should treat empty edit response limit values as unset (fall back to defaults)', async () => {
+    process.env['JOPLIN_SERVER_URL'] = 'https://joplin.example.com/';
+    process.env['JOPLIN_USERNAME'] = 'test@example.com';
+    process.env['JOPLIN_PASSWORD'] = 'dummy-password';
+    process.env['JOPLIN_API_TOKEN'] = 'test-api-token-12345';
+    process.env['EDIT_MAX_CHANGED_LINES'] = '';
+    process.env['EDIT_MAX_CONTEXT_WORDS'] = '';
+    process.env['EDIT_MAX_EXCERPT_CHARS'] = '';
+
+    const { parseConfig } = await import('../src/config.js');
+    const config = parseConfig();
+
+    expect(config.editMaxChangedLines).toBe(30);
+    expect(config.editMaxContextWords).toBe(10);
+    expect(config.editMaxExcerptChars).toBe(500);
+  });
+
   describe('boundary values', () => {
     it('should reject malformed URL for joplinServerUrl', async () => {
       process.env['JOPLIN_SERVER_URL'] = 'not-a-valid-url';
@@ -175,6 +215,27 @@ describe('Config Parser', () => {
 
       const { parseConfig } = await import('../src/config.js');
       expect(() => parseConfig()).toThrow('Configuration validation failed');
+    });
+
+    it('should reject negative or non-integer edit response limits', async () => {
+      process.env['JOPLIN_SERVER_URL'] = 'https://joplin.example.com/';
+      process.env['JOPLIN_USERNAME'] = 'test@example.com';
+      process.env['JOPLIN_PASSWORD'] = 'dummy-password';
+
+      for (const [key, value] of [
+        ['EDIT_MAX_CHANGED_LINES', '-1'],
+        ['EDIT_MAX_CHANGED_LINES', '1.5'],
+        ['EDIT_MAX_CONTEXT_WORDS', '-1'],
+        ['EDIT_MAX_CONTEXT_WORDS', 'abc'],
+        ['EDIT_MAX_EXCERPT_CHARS', '-1'],
+        ['EDIT_MAX_EXCERPT_CHARS', '1.5'],
+        ['EDIT_MAX_EXCERPT_CHARS', 'abc'],
+      ] as const) {
+        process.env[key] = value;
+        const { parseConfig } = await import('../src/config.js');
+        expect(() => parseConfig()).toThrow('Configuration validation failed');
+        delete process.env[key];
+      }
     });
 
     it('should reject HTTP URL in production mode', async () => {

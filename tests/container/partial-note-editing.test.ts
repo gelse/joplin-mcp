@@ -34,12 +34,16 @@ interface ReadNoteLinesResult {
 }
 
 interface ReplaceInNoteResult {
+  success: true;
   updated_time: number;
   line_start: number;
   line_end: number;
   length_before: number;
   length_after: number;
   changed_lines: LineEntry[];
+  affected_lines: number[];
+  affected_lines_total: number;
+  changed_lines_truncated: boolean;
 }
 
 let client: Client;
@@ -189,9 +193,13 @@ describe('replace_in_note', () => {
       new_text: 'BETA replaced',
     });
 
+    expect(result.success).toBe(true);
     expect(result.line_start).toBe(2);
     expect(result.line_end).toBe(2);
     expect(result.changed_lines).toEqual([{ line: 2, text: 'BETA replaced' }]);
+    expect(result.affected_lines).toEqual([2]);
+    expect(result.affected_lines_total).toBe(1);
+    expect(result.changed_lines_truncated).toBe(false);
     expect(result.length_before).toBe(body.length);
     expect(result.length_after).toBe(body.length - 'beta line'.length + 'BETA replaced'.length);
 
@@ -217,6 +225,9 @@ describe('replace_in_note', () => {
       { line: 1, text: 'first DONE' },
       { line: 3, text: 'second DONE' },
     ]);
+    expect(result.affected_lines).toEqual([1, 3]);
+    expect(result.affected_lines_total).toBe(2);
+    expect(result.changed_lines_truncated).toBe(false);
 
     const stored = await callTool<NoteResult>(client, 'read_note', { note_id: note.id });
     expect(stored.body).toBe('first DONE\nmiddle line\nsecond DONE');
@@ -238,6 +249,7 @@ describe('replace_in_note', () => {
       { line: 2, text: 'barqux B' },
       { line: 3, text: 'baz qux' },
     ]);
+    expect(result.affected_lines).toEqual([1, 2, 3]);
 
     const stored = await callTool<NoteResult>(client, 'read_note', { note_id: note.id });
     expect(stored.body).toBe('qux A\nbarqux B\nbaz qux');
@@ -256,6 +268,7 @@ describe('replace_in_note', () => {
     expect(result.line_start).toBe(1);
     expect(result.line_end).toBe(1);
     expect(result.changed_lines).toEqual([{ line: 1, text: 'hello ' }]);
+    expect(result.affected_lines).toEqual([1]);
 
     const stored = await callTool<NoteResult>(client, 'read_note', { note_id: note.id });
     expect(stored.body).toBe('hello \nsecond line');

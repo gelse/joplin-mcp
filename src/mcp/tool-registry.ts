@@ -140,19 +140,19 @@ const TOOLS: Record<string, RegisteredTool> = {
   },
   edit_note: {
     name: "edit_note",
-    description: "Edit an existing note by ID. Optional expected_updated_time refuses the write if the note's updated_time differs (optimistic concurrency).",
+    description: "Edit an existing note by ID. Returns { success, updated_time, length_before, length_after } without echoing the note. Optional expected_updated_time refuses the write if the note's updated_time differs (optimistic concurrency).",
     schema: EditNoteSchema,
     handler: editNote,
   },
   replace_in_note: {
     name: "replace_in_note",
-    description: "Edit a note body by exact text replacement without rewriting the whole body. Provide either old_text/new_text (with optional replace_all) or up to 50 replacements applied all-or-nothing. Optional expected_updated_time guards against concurrent edits. Returns changed lines with line numbers, line bounds, body lengths, and the new updated_time.",
+    description: "Edit a note body by exact text replacement without rewriting the whole body. Provide either old_text/new_text (with optional replace_all) or up to 50 replacements applied all-or-nothing. Optional expected_updated_time guards against concurrent edits. Returns success, post-change line bounds, body lengths, the new updated_time, affected_lines, affected_lines_total, changed_lines_truncated, and bounded changed_lines excerpts (context word window around each replacement, hard-capped at max_excerpt_chars chars per entry — default 500, centred on the replacement; max_changed_lines/max_context_words/max_excerpt_chars override config; 0 allowed). silent:true returns only { success, updated_time, length_before, length_after }.",
     schema: ReplaceInNoteSchema,
     handler: replaceInNote,
   },
   update_note_section: {
     name: "update_note_section",
-    description: "Replace a markdown note section addressed by outline path: \"0\" replaces the preamble, a heading path like \"2.1\" replaces the whole section including descendants, and a heading path suffixed with \".0\" like \"2.1.0\" replaces only that heading's own content while keeping the heading line and descendant sub-sections. Optional expected_updated_time guards against concurrent edits. Writes only the changed body, verifies the read-back, triggers sync, and returns changed lines with line bounds, body lengths, and the new updated_time.",
+    description: "Replace a markdown note section addressed by outline path: \"0\" replaces the preamble, a heading path like \"2.1\" replaces the whole section including descendants, and a heading path suffixed with \".0\" like \"2.1.0\" replaces only that heading's own content while keeping the heading line and descendant sub-sections. Optional expected_updated_time guards against concurrent edits. Writes only the changed body, verifies the read-back, triggers sync, and returns { success, updated_time, line_start, line_end, length_before, length_after } with post-change line bounds (no changed_lines). silent:true returns only { success, updated_time, length_before, length_after }.",
     schema: UpdateNoteSectionSchema,
     handler: updateNoteSection,
   },

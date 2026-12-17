@@ -51,6 +51,9 @@ async function main(): Promise<void> {
   const ctx: ToolContext = {
     client,
     logger,
+    editMaxChangedLines: config.editMaxChangedLines,
+    editMaxContextWords: config.editMaxContextWords,
+    editMaxExcerptChars: config.editMaxExcerptChars,
     // syncManager intentionally omitted — periodic sync is handled by the entrypoint's scheduler
   };
 

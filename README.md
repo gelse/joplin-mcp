@@ -69,6 +69,9 @@ The container serves MCP over HTTP (not stdio). Point your MCP client at the pub
 | `JOPLIN_DATA_API_PORT` | No | `41184` | Internal Data API listen port (rarely changed) |
 | `LOG_LEVEL` | No | `info` | `debug`, `info`, `warn`, `error`, `silent` |
 | `SYNC_INTERVAL_SECONDS` | No | `300` | Periodic sync interval in seconds |
+| `EDIT_MAX_CHANGED_LINES` | No | `30` | Max `changed_lines` entries returned by `replace_in_note`; `0` returns none (literal zero, not unlimited) |
+| `EDIT_MAX_CONTEXT_WORDS` | No | `10` | Context words before/after each replacement in `changed_lines` excerpts; `0` returns the replacement text only |
+| `EDIT_MAX_EXCERPT_CHARS` | No | `500` | Hard character cap for each `changed_lines` excerpt in `replace_in_note`, including the replacement text; the cap is centred on the replacement so it is always included (unless the replacement alone exceeds it, then the capped replacement is returned); `0` returns empty excerpt text |
 | `SYNC_MAX_DELETE_COUNT` | No | `100` | Max deletions per sync before sync halts; `-1` disables the breaker, `0` trips on any deletion |
 | `MCP_HOST_PORT` | No | `3000` | Host-side MCP port (used by the compose file's port mapping) |
 | `JOPLIN_MASTER_PASSWORD` | No | — | E2EE master password; leave unset unless E2EE is enabled on the server |

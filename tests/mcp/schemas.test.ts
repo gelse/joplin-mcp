@@ -1340,3 +1340,70 @@ describe('FindSectionsSchema', () => {
     ).toEqual({ note_id: VALID_ID_A, searchtext: 'ab' });
   });
 });
+
+describe('bounded edit-tool schemas', () => {
+  it('accepts silent on edit_note, replace_in_note, and update_note_section', () => {
+    expect(
+      EditNoteSchema.parse({ note_id: VALID_ID_A, silent: true }).silent,
+    ).toBe(true);
+    expect(
+      ReplaceInNoteSchema.parse({
+        note_id: VALID_ID_A,
+        old_text: 'a',
+        new_text: 'b',
+        silent: true,
+      }).silent,
+    ).toBe(true);
+    expect(
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '0',
+        content: 'x',
+        silent: false,
+      }).silent,
+    ).toBe(false);
+  });
+
+  it('accepts non-negative integer max_changed_lines, max_context_words, and max_excerpt_chars on replace_in_note', () => {
+    const result = ReplaceInNoteSchema.parse({
+      note_id: VALID_ID_A,
+      old_text: 'a',
+      new_text: 'b',
+      max_changed_lines: 0,
+      max_context_words: 0,
+      max_excerpt_chars: 0,
+    });
+    expect(result.max_changed_lines).toBe(0);
+    expect(result.max_context_words).toBe(0);
+    expect(result.max_excerpt_chars).toBe(0);
+  });
+
+  it('rejects negative, fractional, or non-numeric line/context/excerpt limits', () => {
+    for (const field of ['max_changed_lines', 'max_context_words', 'max_excerpt_chars']) {
+      expect(() =>
+        ReplaceInNoteSchema.parse({
+          note_id: VALID_ID_A,
+          old_text: 'a',
+          new_text: 'b',
+          [field]: -1,
+        }),
+      ).toThrow();
+      expect(() =>
+        ReplaceInNoteSchema.parse({
+          note_id: VALID_ID_A,
+          old_text: 'a',
+          new_text: 'b',
+          [field]: 1.5,
+        }),
+      ).toThrow();
+      expect(() =>
+        ReplaceInNoteSchema.parse({
+          note_id: VALID_ID_A,
+          old_text: 'a',
+          new_text: 'b',
+          [field]: 'many',
+        }),
+      ).toThrow();
+    }
+  });
+});
