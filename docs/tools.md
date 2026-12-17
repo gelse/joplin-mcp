@@ -150,7 +150,7 @@ Rules and edge cases:
 | `create_note`   | `{ title (1–500 chars, required), parent_id (32-char hex, **required**), body? (max 1 MB), author? (max 200), source_url? (validated URL), is_todo?, todo_due? (unix ms) }`    | `Note`              |
 | `create_folder` | `{ title (1–500 chars), parent_id? (32-char hex), icon? (JSON-object string) }`                                                                                                 | `Folder`            |
 | `edit_note`     | `{ note_id (required), title?, parent_id?, body?, author?, source_url?, is_todo?, todo_due?, expected_updated_time?, silent? }`                                              | `{ success: true, updated_time, length_before, length_after }` |
-| `replace_in_note` | `{ note_id, old_text?, new_text?, replacements?, replace_all?, expected_updated_time?, max_changed_lines?, max_context_words?, silent? }`                                   | `{ updated_time, line_start, line_end, length_before, length_after, changed_lines: { line, text }[], affected_lines, affected_lines_total, changed_lines_truncated }` (or silent summary) |
+| `replace_in_note` | `{ note_id, old_text?, new_text?, replacements?, replace_all?, expected_updated_time?, max_changed_lines?, max_context_words?, max_excerpt_chars?, silent? }`                                   | `{ success: true, updated_time, line_start, line_end, length_before, length_after, changed_lines: { line, text }[], affected_lines, affected_lines_total, changed_lines_truncated }` (or silent summary) |
 | `update_note_section` | `{ note_id, section, content, expected_updated_time?, silent? }`                                                                                                           | `{ success: true, updated_time, line_start, line_end, length_before, length_after }` (or silent summary) |
 | `edit_folder`   | `{ folder_id (required), title?, parent_id?, icon? }`                                                                                                                           | `Folder`            |
 | `create_tag`    | `{ title (1–200 chars) }`                                                                                                                                                       | `Tag`               |
@@ -169,11 +169,12 @@ All line numbers reported by `edit_note`, `replace_in_note`, and `update_note_se
 
 - **`edit_note`** returns `{ success: true, updated_time, length_before, length_after }` instead of echoing the full `Note`. Its optional `silent` flag is accepted for consistency; the response is already minimal. `length_before` requires a pre-write read of `id`, `body`, and `updated_time`.
 - **`update_note_section`** returns `{ success: true, updated_time, line_start, line_end, length_before, length_after }`: no `changed_lines` (its text would just repeat the submitted `content`) and no `affected_lines`.
-- **`replace_in_note`** keeps `updated_time`, `line_start`, `line_end`, `length_before`, `length_after` and reports:
+- **`replace_in_note`** returns `success: true` plus `updated_time`, `line_start`, `line_end`, `length_before`, `length_after` and reports:
   - `changed_lines`: `{ line, text }[]`, one entry per affected line. `text` is an excerpt around the replacement: up to `max_context_words` whitespace-delimited words before the replacement, the replacement text itself, and up to `max_context_words` words after it. The replacement text does not count toward those word limits. Windows are computed in the new body, attributed to the affected lines, and merged when a line contains multiple replacements. Deletions use the same before/after window around the deletion point. This excerpting applies on every call.
-  - Each excerpt is hard-truncated to at most 500 characters, including the replacement text.
+  - Each excerpt is hard-capped at `max_excerpt_chars` characters, including the replacement text. The cap window is centred on the replacement (spanning `floor((cap - replacement) / 2)` characters to either side, clamped inside the word window), so the replacement is always part of the excerpt — unless the replacement alone exceeds the cap, in which case the capped replacement is returned.
   - `max_changed_lines` caps `changed_lines` to the first N affected lines in ascending order (`0` returns no entries). Default `EDIT_MAX_CHANGED_LINES` (30); per-request value wins.
   - `max_context_words` sets the before/after word window (`0` returns the replacement text only). Default `EDIT_MAX_CONTEXT_WORDS` (10); per-request value wins.
+  - `max_excerpt_chars` sets the hard character cap above (`0` returns empty excerpt text). Default `EDIT_MAX_EXCERPT_CHARS` (500); per-request value wins.
   - `affected_lines`: the full, untruncated list of affected post-change line numbers.
   - `affected_lines_total`: length of `affected_lines`.
   - `changed_lines_truncated`: `true` iff the line-count cap omitted some affected lines.
@@ -202,6 +203,7 @@ Matching and safety rules:
 - **Result.**
   ```json
   {
+    "success": true,
     "updated_time": 1700000000000,
     "line_start": 2,
     "line_end": 3,

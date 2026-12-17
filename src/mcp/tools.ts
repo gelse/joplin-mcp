@@ -11,6 +11,7 @@ import {
   getBodyLines,
   DEFAULT_MAX_CHANGED_LINES,
   DEFAULT_MAX_CONTEXT_WORDS,
+  DEFAULT_MAX_EXCERPT_CHARS,
   type LineBlock,
   type LineEntry,
   type SpanEdit,
@@ -53,6 +54,7 @@ export interface UpdateNoteSectionResult extends EditNoteResult {
 }
 
 export interface ReplaceInNoteResult {
+  success: true;
   updated_time: number;
   line_start: number;
   line_end: number;
@@ -100,6 +102,8 @@ export interface ToolContext {
   editMaxChangedLines?: number;
   /** Global default for `max_context_words` (`EDIT_MAX_CONTEXT_WORDS`). */
   editMaxContextWords?: number;
+  /** Global default for `max_excerpt_chars` (`EDIT_MAX_EXCERPT_CHARS`). */
+  editMaxExcerptChars?: number;
 }
 
 export type ToolHandler<TInput = unknown, TOutput = unknown> = (
@@ -434,6 +438,7 @@ export const replaceInNote: ToolHandler<
     silent?: boolean;
     max_changed_lines?: number;
     max_context_words?: number;
+    max_excerpt_chars?: number;
   },
   ReplaceInNoteResult | SilentUpdateResult
 >= async (input, ctx) => {
@@ -545,6 +550,10 @@ export const replaceInNote: ToolHandler<
       input.max_context_words ??
       ctx.editMaxContextWords ??
       DEFAULT_MAX_CONTEXT_WORDS,
+    maxExcerptChars:
+      input.max_excerpt_chars ??
+      ctx.editMaxExcerptChars ??
+      DEFAULT_MAX_EXCERPT_CHARS,
   });
 
   await ctx.client.updateNote(input.note_id, { body: outcome.body });
@@ -568,6 +577,7 @@ export const replaceInNote: ToolHandler<
   }
 
   return {
+    success: true,
     updated_time: stored.updated_time,
     line_start: outcome.lineStart,
     line_end: outcome.lineEnd,
@@ -672,7 +682,7 @@ export const updateNoteSection: ToolHandler<
     }
   }
 
-  const outcome = applySpanEdits(originalBody, edits, { maxChangedLines: 0 });
+  const outcome = applySpanEdits(originalBody, edits, { maxChangedLines: 0, maxContextWords: 0 });
 
   await ctx.client.updateNote(input.note_id, { body: outcome.body });
 

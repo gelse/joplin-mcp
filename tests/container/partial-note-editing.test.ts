@@ -34,6 +34,7 @@ interface ReadNoteLinesResult {
 }
 
 interface ReplaceInNoteResult {
+  success: true;
   updated_time: number;
   line_start: number;
   line_end: number;
@@ -192,6 +193,7 @@ describe('replace_in_note', () => {
       new_text: 'BETA replaced',
     });
 
+    expect(result.success).toBe(true);
     expect(result.line_start).toBe(2);
     expect(result.line_end).toBe(2);
     expect(result.changed_lines).toEqual([{ line: 2, text: 'BETA replaced' }]);

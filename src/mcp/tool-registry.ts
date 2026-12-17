@@ -146,7 +146,7 @@ const TOOLS: Record<string, RegisteredTool> = {
   },
   replace_in_note: {
     name: "replace_in_note",
-    description: "Edit a note body by exact text replacement without rewriting the whole body. Provide either old_text/new_text (with optional replace_all) or up to 50 replacements applied all-or-nothing. Optional expected_updated_time guards against concurrent edits. Returns post-change line bounds, body lengths, the new updated_time, affected_lines, affected_lines_total, changed_lines_truncated, and bounded changed_lines excerpts (context word window around each replacement, hard-capped at 500 chars per entry; max_changed_lines/max_context_words override config; 0 allowed). silent:true returns only { success, updated_time, length_before, length_after }.",
+    description: "Edit a note body by exact text replacement without rewriting the whole body. Provide either old_text/new_text (with optional replace_all) or up to 50 replacements applied all-or-nothing. Optional expected_updated_time guards against concurrent edits. Returns success, post-change line bounds, body lengths, the new updated_time, affected_lines, affected_lines_total, changed_lines_truncated, and bounded changed_lines excerpts (context word window around each replacement, hard-capped at max_excerpt_chars chars per entry — default 500, centred on the replacement; max_changed_lines/max_context_words/max_excerpt_chars override config; 0 allowed). silent:true returns only { success, updated_time, length_before, length_after }.",
     schema: ReplaceInNoteSchema,
     handler: replaceInNote,
   },

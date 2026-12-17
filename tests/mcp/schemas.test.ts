@@ -1364,20 +1364,22 @@ describe('bounded edit-tool schemas', () => {
     ).toBe(false);
   });
 
-  it('accepts non-negative integer max_changed_lines and max_context_words on replace_in_note', () => {
+  it('accepts non-negative integer max_changed_lines, max_context_words, and max_excerpt_chars on replace_in_note', () => {
     const result = ReplaceInNoteSchema.parse({
       note_id: VALID_ID_A,
       old_text: 'a',
       new_text: 'b',
       max_changed_lines: 0,
       max_context_words: 0,
+      max_excerpt_chars: 0,
     });
     expect(result.max_changed_lines).toBe(0);
     expect(result.max_context_words).toBe(0);
+    expect(result.max_excerpt_chars).toBe(0);
   });
 
-  it('rejects negative, fractional, or non-numeric line/context limits', () => {
-    for (const field of ['max_changed_lines', 'max_context_words']) {
+  it('rejects negative, fractional, or non-numeric line/context/excerpt limits', () => {
+    for (const field of ['max_changed_lines', 'max_context_words', 'max_excerpt_chars']) {
       expect(() =>
         ReplaceInNoteSchema.parse({
           note_id: VALID_ID_A,

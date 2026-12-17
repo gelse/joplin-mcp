@@ -29,10 +29,10 @@
 
 | File | Role |
 |------|------|
-| `src/config.ts` | Zod env parser: `JOPLIN_SERVER_URL`, `JOPLIN_USERNAME`, `JOPLIN_PASSWORD`, `JOPLIN_API_TOKEN`, `JOPLIN_CORE_URL`, `JOPLIN_DATA_API_PORT`(41184), `LOG_LEVEL`(info), `SYNC_INTERVAL_SECONDS`(300), `EDIT_MAX_CHANGED_LINES`(30), `EDIT_MAX_CONTEXT_WORDS`(10); `MCP_PORT`(3000) read directly from `process.env` in `src/mcp/entry.ts`, unvalidated |
+| `src/config.ts` | Zod env parser: `JOPLIN_SERVER_URL`, `JOPLIN_USERNAME`, `JOPLIN_PASSWORD`, `JOPLIN_API_TOKEN`, `JOPLIN_CORE_URL`, `JOPLIN_DATA_API_PORT`(41184), `LOG_LEVEL`(info), `SYNC_INTERVAL_SECONDS`(300), `EDIT_MAX_CHANGED_LINES`(30), `EDIT_MAX_CONTEXT_WORDS`(10), `EDIT_MAX_EXCERPT_CHARS`(500); `MCP_PORT`(3000) read directly from `process.env` in `src/mcp/entry.ts`, unvalidated |
 | `src/logger.ts` | Pino structured logger (`pino` + `pino-pretty`), `createLogger(config)` |
 | `src/guarded-string.ts` | `GuardedString` class — `#value` private field, `toString()`/`toJSON()` return `'[REDACTED]'`, only `.value` exposes raw |
-| `src/errors.ts` | Hierarchy: `ConfigError`, `DataApiError(statusCode,responseBody?)`, `NotFoundError(404)`, `ConflictError(409)`, `ValidationError(400)`, `AuthError(401)`, `FatalError(cause?,exitCode)` |
+| `src/errors.ts` | Hierarchy: `ConfigError`, `DataApiError(statusCode)`, `NotFoundError(404)`, `ConflictError(409)`, `ValidationError(400)`, `AuthError(401)`, `FatalError(cause?,exitCode)` |
 | `src/api-types.ts` | TS interfaces: `Note`, `Folder`, `Tag`, `Resource`, `NoteTag`, `Event`, `SearchResult`, `PingResponse`, `PaginatedResponse<T>`, payload types for CRUD |
 | `src/pagination.ts` | `clampLimit(n)` → 1–100, `buildPageParam(p)` → `&page=N`, `fetchAllPages(fn)` → loop `has_more` |
 | `src/data-client.ts` | `JoplinDataClient` — HTTP client for Joplin Data API; 27 methods; auth via `POST /auth` (Bearer token, 55min expiry, 60s proactive refresh, 401 retry); concurrency limiter (max 5); ID validation (`/^[0-9a-f]{32}$/`) |
@@ -69,7 +69,7 @@
 | `create_note` | `{title,parent_id,body?,author?,source_url?,is_todo?,todo_due?}` | `Note` |
 | `create_folder` | `{title,parent_id?,icon?}` | `Folder` |
 | `edit_note` | `{note_id, title?,parent_id?,body?,...,expected_updated_time?,silent?}` | `{success,updated_time,length_before,length_after}` (no `Note` echo) |
-| `replace_in_note` | `{note_id, old_text/new_text | replacements[1-50], replace_all?, expected_updated_time?, max_changed_lines?, max_context_words?, silent?}` | `{updated_time,line_start,line_end,length_before,length_after,changed_lines,affected_lines,affected_lines_total,changed_lines_truncated}` or silent `{success,updated_time,length_before,length_after}` |
+| `replace_in_note` | `{note_id, old_text/new_text | replacements[1-50], replace_all?, expected_updated_time?, max_changed_lines?, max_context_words?, max_excerpt_chars?, silent?}` | `{success,updated_time,line_start,line_end,length_before,length_after,changed_lines,affected_lines,affected_lines_total,changed_lines_truncated}` or silent `{success,updated_time,length_before,length_after}` |
 | `update_note_section` | `{note_id, section ("0" / outline path / path + ".0"), content, expected_updated_time?, silent?}` | `{success,updated_time,line_start,line_end,length_before,length_after}` or silent summary |
 | `edit_folder` | `{folder_id, title?,parent_id?,icon?}` | `Folder` |
 | `create_tag` | `{title(1-200)}` | `Tag` |
@@ -159,6 +159,7 @@ clearToken()
 | `SYNC_INTERVAL_SECONDS` | No | 300 | Periodic sync interval in seconds |
 | `EDIT_MAX_CHANGED_LINES` | No | 30 | Max `changed_lines` entries in `replace_in_note`; 0 returns none |
 | `EDIT_MAX_CONTEXT_WORDS` | No | 10 | Context words before/after each replacement in `changed_lines` excerpts; 0 returns replacement text only |
+| `EDIT_MAX_EXCERPT_CHARS` | No | 500 | Hard character cap for each `changed_lines` excerpt, including the replacement; centred on the replacement; 0 returns empty excerpt text |
 | `SYNC_MAX_DELETE_COUNT` | No | 100 | Deletion circuit-breaker threshold; -1 disables |
 | `JOPLIN_MASTER_PASSWORD` | No | — | E2EE master password; enables healthcheck E2EE leg + post-sync decrypt |
 

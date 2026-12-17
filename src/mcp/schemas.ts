@@ -178,6 +178,14 @@ export const ReplaceInNoteSchema = z.object({
     .describe(
       'Whitespace-delimited context words before and after each replacement in changed_lines excerpts (default EDIT_MAX_CONTEXT_WORDS or 10; 0 returns replacement text only)',
     ),
+  max_excerpt_chars: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Hard character cap for each changed_lines excerpt, including the replacement text (default EDIT_MAX_EXCERPT_CHARS or 500; the cap is centred on the replacement so it is always included unless it alone exceeds the cap; 0 returns empty excerpt text)',
+    ),
   silent: z
     .boolean()
     .optional()

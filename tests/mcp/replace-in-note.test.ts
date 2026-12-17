@@ -83,6 +83,7 @@ describe('replaceInNote', () => {
       'updated_time',
     ]);
     expect(result).toEqual({
+      success: true,
       updated_time: 3000,
       line_start: 2,
       line_end: 2,
@@ -586,6 +587,43 @@ describe('replaceInNote', () => {
     expect(overridden).toMatchObject({
       changed_lines: [{ line: 1, text: 'beta GAMMA delta' }],
       changed_lines_truncated: false,
+    });
+  });
+
+  it('falls back to ToolContext excerpt char cap and lets max_excerpt_chars win per request', async () => {
+    const body = 'alpha beta gamma delta epsilon';
+    const expected = 'alpha beta GAMMA delta epsilon';
+
+    const ctxContext = createContext();
+    ctxContext.ctx.editMaxExcerptChars = 1;
+    mockReads(ctxContext, { body, updated_time: 2000 }, { body: expected, updated_time: 3000 });
+    ctxContext.client.updateNote.mockResolvedValue({});
+
+    const fromContext = await replaceInNote(
+      { note_id: 'note1', old_text: 'gamma', new_text: 'GAMMA' },
+      ctxContext.ctx,
+    );
+    // Cap 1 centred on the replacement (GAMMA at offset 10) yields a single character.
+    expect(fromContext).toMatchObject({
+      changed_lines: [{ line: 1, text: 'G' }],
+    });
+
+    const overrideContext = createContext();
+    overrideContext.ctx.editMaxExcerptChars = 1;
+    mockReads(overrideContext, { body, updated_time: 2000 }, { body: expected, updated_time: 3000 });
+    overrideContext.client.updateNote.mockResolvedValue({});
+
+    const overridden = await replaceInNote(
+      {
+        note_id: 'note1',
+        old_text: 'gamma',
+        new_text: 'GAMMA',
+        max_excerpt_chars: 100,
+      },
+      overrideContext.ctx,
+    );
+    expect(overridden).toMatchObject({
+      changed_lines: [{ line: 1, text: 'alpha beta GAMMA delta epsilon' }],
     });
   });
 

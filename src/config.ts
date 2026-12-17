@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { GuardedString } from './guarded-string.js';
 import { ConfigError } from './errors.js';
-import { DEFAULT_MAX_CHANGED_LINES, DEFAULT_MAX_CONTEXT_WORDS } from './note-text.js';
+import {
+  DEFAULT_MAX_CHANGED_LINES,
+  DEFAULT_MAX_CONTEXT_WORDS,
+  DEFAULT_MAX_EXCERPT_CHARS,
+} from './note-text.js';
 
 const configSchema = z.object({
   joplinServerUrl: z
@@ -54,6 +58,12 @@ const configSchema = z.object({
     .nonnegative()
     .default(DEFAULT_MAX_CONTEXT_WORDS)
     .describe('EDIT_MAX_CONTEXT_WORDS'),
+  editMaxExcerptChars: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .default(DEFAULT_MAX_EXCERPT_CHARS)
+    .describe('EDIT_MAX_EXCERPT_CHARS'),
 });
 
 export type Config = z.infer<typeof configSchema>;
@@ -68,8 +78,11 @@ export function parseConfig(): Config {
     joplinCoreUrl: process.env['JOPLIN_CORE_URL'],
     logLevel: process.env['LOG_LEVEL'],
     syncIntervalSeconds: process.env['SYNC_INTERVAL_SECONDS'],
-    editMaxChangedLines: process.env['EDIT_MAX_CHANGED_LINES'],
-    editMaxContextWords: process.env['EDIT_MAX_CONTEXT_WORDS'],
+    // An empty value is treated as unset so it falls back to the default
+    // instead of coercing to 0 (which is a valid, "return nothing" value).
+    editMaxChangedLines: process.env['EDIT_MAX_CHANGED_LINES'] || undefined,
+    editMaxContextWords: process.env['EDIT_MAX_CONTEXT_WORDS'] || undefined,
+    editMaxExcerptChars: process.env['EDIT_MAX_EXCERPT_CHARS'] || undefined,
   };
 
   const result = configSchema.safeParse(env);
@@ -90,7 +103,8 @@ export function parseConfig(): Config {
         `  LOG_LEVEL (optional, default: "info")\n` +
         `  SYNC_INTERVAL_SECONDS (optional, default: 300)\n` +
         `  EDIT_MAX_CHANGED_LINES (optional, default: ${DEFAULT_MAX_CHANGED_LINES})\n` +
-        `  EDIT_MAX_CONTEXT_WORDS (optional, default: ${DEFAULT_MAX_CONTEXT_WORDS})`,
+        `  EDIT_MAX_CONTEXT_WORDS (optional, default: ${DEFAULT_MAX_CONTEXT_WORDS})\n` +
+        `  EDIT_MAX_EXCERPT_CHARS (optional, default: ${DEFAULT_MAX_EXCERPT_CHARS})`,
     );
   }
 
