@@ -129,8 +129,11 @@ interface ToolTestContext {
 }
 
 function createContext(): ToolTestContext & ToolContext {
+  const client = createMockClient();
+  client.getNote.mockResolvedValue(sampleNote);
+  client.updateNote.mockResolvedValue(sampleNote);
   return {
-    client: createMockClient(),
+    client,
     syncManager: createMockSyncManager(),
     logger: createMockLogger(),
   } as ToolTestContext & ToolContext;
@@ -544,11 +547,21 @@ describe('editNote', () => {
       context,
     );
 
+    expect(context.client.getNote).toHaveBeenCalledWith('note1', [
+      'id',
+      'body',
+      'updated_time',
+    ]);
     expect(context.client.updateNote).toHaveBeenCalledWith('note1', {
       title: 'Updated Title',
       body: 'New body',
     });
-    expect(result).toEqual(sampleNote);
+    expect(result).toEqual({
+      success: true,
+      updated_time: sampleNote.updated_time,
+      length_before: sampleNote.body.length,
+      length_after: 'New body'.length,
+    });
   });
 
   it('supports partial update with only title', async () => {
@@ -616,13 +629,38 @@ describe('editNote', () => {
     );
   });
 
-  it('does not read the note when expected_updated_time is omitted', async () => {
+  it('reads the note before writing to report length_before even without expected_updated_time', async () => {
     const context = createContext();
     context.client.updateNote.mockResolvedValue(sampleNote);
 
-    await editNote({ note_id: 'n1', title: 'Updated' }, context);
+    const result = await editNote({ note_id: 'n1', title: 'Updated' }, context);
 
-    expect(context.client.getNote).not.toHaveBeenCalled();
+    expect(context.client.getNote).toHaveBeenCalledWith('n1', [
+      'id',
+      'body',
+      'updated_time',
+    ]);
+    expect(result).toEqual({
+      success: true,
+      updated_time: sampleNote.updated_time,
+      length_before: sampleNote.body.length,
+      length_after: sampleNote.body.length,
+    });
+  });
+
+  it('returns only the summary fields when silent is true', async () => {
+    const context = createContext();
+    context.client.updateNote.mockResolvedValue(sampleNote);
+
+    const result = await editNote({ note_id: 'n1', body: 'New body', silent: true }, context);
+
+    expect(context.client.updateNote).toHaveBeenCalledWith('n1', { body: 'New body' });
+    expect(result).toEqual({
+      success: true,
+      updated_time: sampleNote.updated_time,
+      length_before: sampleNote.body.length,
+      length_after: 'New body'.length,
+    });
   });
 
   it('proceeds when expected_updated_time matches and omits the guard from the payload', async () => {
@@ -632,7 +670,11 @@ describe('editNote', () => {
 
     await editNote({ note_id: 'n1', title: 'Updated', expected_updated_time: 2000 }, context);
 
-    expect(context.client.getNote).toHaveBeenCalledWith('n1', ['id', 'updated_time']);
+    expect(context.client.getNote).toHaveBeenCalledWith('n1', [
+      'id',
+      'body',
+      'updated_time',
+    ]);
     expect(context.client.updateNote).toHaveBeenCalledWith('n1', { title: 'Updated' });
     expect(context.syncManager.triggerSync).toHaveBeenCalledWith('edit_note');
   });

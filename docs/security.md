@@ -56,7 +56,6 @@ Error
 │   └── Properties: result { stdout, stderr, exitCode }
 ├── DataApiError             # Joplin Data API HTTP error
 │   ├── statusCode: number
-│   ├── responseBody?: string
 │   ├── NotFoundError (404)  # Resource not found
 │   ├── ConflictError (409)  # Resource modified since fetch
 │   ├── ValidationError (400) # Invalid input
@@ -67,6 +66,16 @@ Error
 ```
 
 How these surface to MCP clients: [`docs/tools.md#error-response-format`](tools.md#error-response-format).
+
+## Note content hygiene in errors and logs
+
+No tool error response and no log line may contain actual note content, including note bodies, titles, or caller-supplied text fields (`body`, `content`, `old_text`, `new_text`, `title`, `searchtext`, `pattern`, etc.):
+
+- **MCP input logging** — `createMCPServer()` logs only the tool name and the input field names, never raw input values. Zod validation warnings log issue paths and codes only, not values.
+- **Data API error scrubbing** — `DataApiError` carries only a message and status code, not the upstream response body. The Data API client drains response bodies without echoing them, logs only the path without the query string, and returns messages such as `Bad request (400) accessing notes` or `Forbidden (403) accessing notes`. Its debug logs omit response bodies and search query text.
+- **Content-free tool errors** — errors reference identifiers and metadata only (note IDs, section paths, field or replacement indices, counts, lengths, timestamps).
+
+See [`docs/tools.md#error-response-format`](tools.md#error-response-format) for what MCP clients receive.
 
 ## Rate limiting
 

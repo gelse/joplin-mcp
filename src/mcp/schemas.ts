@@ -113,6 +113,12 @@ export const EditNoteSchema = z.object({
     .describe(
       'Optional optimistic-concurrency guard: refuse to write unless the note updated_time matches',
     ),
+  silent: z
+    .boolean()
+    .optional()
+    .describe(
+      'Accepted for consistency with the other note update tools; edit_note already returns only { success, updated_time, length_before, length_after }',
+    ),
 });
 
 // === replace_in_note ===
@@ -156,6 +162,28 @@ export const ReplaceInNoteSchema = z.object({
     .describe(
       'Optional optimistic-concurrency guard: refuse to write unless the note updated_time matches',
     ),
+  max_changed_lines: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Maximum changed_lines entries to return (first N affected lines; default EDIT_MAX_CHANGED_LINES or 30; 0 returns none)',
+    ),
+  max_context_words: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Whitespace-delimited context words before and after each replacement in changed_lines excerpts (default EDIT_MAX_CONTEXT_WORDS or 10; 0 returns replacement text only)',
+    ),
+  silent: z
+    .boolean()
+    .optional()
+    .describe(
+      'Return only { success, updated_time, length_before, length_after } and omit line bounds / changed lines',
+    ),
 });
 
 // === update_note_section ===
@@ -181,6 +209,12 @@ export const UpdateNoteSectionSchema = z.object({
     .optional()
     .describe(
       'Optional optimistic-concurrency guard: refuse to write unless the note updated_time matches',
+    ),
+  silent: z
+    .boolean()
+    .optional()
+    .describe(
+      'Return only { success, updated_time, length_before, length_after } and omit line bounds / changed lines',
     ),
 });
 

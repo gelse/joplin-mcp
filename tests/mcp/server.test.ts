@@ -168,9 +168,10 @@ describe('MCP Server', () => {
       await handler({ input: 'data' });
 
       expect(mockLogger.debug).toHaveBeenCalledWith(
-        { tool: 'test_tool', input: { input: 'data' } },
+        { tool: 'test_tool', fields: ['input'] },
         'MCP tool called',
       );
+      expect(JSON.stringify(mockLogger.debug.mock.calls)).not.toContain('"data"');
     });
 
     it('handles tool handler errors gracefully', async () => {
@@ -234,7 +235,10 @@ describe('MCP Server', () => {
       await handler({});
 
       expect(mockLogger.warn).toHaveBeenCalledWith(
-        { tool: 'zod_failing_tool', err: zodError },
+        {
+          tool: 'zod_failing_tool',
+          issues: [{ path: ['name'], code: 'invalid_type' }],
+        },
         'MCP tool validation error',
       );
     });

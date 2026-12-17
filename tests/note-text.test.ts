@@ -214,3 +214,134 @@ describe('applySpanEdits', () => {
     expect(outcome.lineEnd).toBe(4);
   });
 });
+
+describe('applySpanEdits bounded response contract', () => {
+  it('returns context excerpts with the configured number of words before and after', () => {
+    const original = 'alpha beta gamma delta epsilon';
+    const start = original.indexOf('gamma');
+    const outcome = applySpanEdits(
+      original,
+      [{ start, end: start + 'gamma'.length, newText: 'GAMMA' }],
+      { maxContextWords: 1 },
+    );
+
+    expect(outcome.changedLines).toEqual([{ line: 1, text: 'beta GAMMA delta' }]);
+    expect(outcome.affectedLines).toEqual([1]);
+    expect(outcome.changedLinesTruncated).toBe(false);
+  });
+
+  it('does not count replacement words toward max_context_words', () => {
+    const original = 'alpha beta gamma delta epsilon';
+    const start = original.indexOf('gamma');
+    const outcome = applySpanEdits(
+      original,
+      [{ start, end: start + 'gamma'.length, newText: 'GAMMA ONE TWO' }],
+      { maxContextWords: 1 },
+    );
+
+    expect(outcome.changedLines).toEqual([
+      { line: 1, text: 'beta GAMMA ONE TWO delta' },
+    ]);
+  });
+
+  it('returns replacement text only when max_context_words is 0', () => {
+    const original = 'alpha beta gamma delta';
+    const start = original.indexOf('gamma');
+    const outcome = applySpanEdits(
+      original,
+      [{ start, end: start + 'gamma'.length, newText: 'GAMMA' }],
+      { maxContextWords: 0 },
+    );
+
+    expect(outcome.changedLines).toEqual([{ line: 1, text: 'GAMMA' }]);
+  });
+
+  it('uses the before/after window around a deletion point', () => {
+    const original = 'alpha beta gamma delta';
+    const start = original.indexOf('beta');
+    const end = original.indexOf('gamma');
+    const outcome = applySpanEdits(
+      original,
+      [{ start, end, newText: '' }],
+      { maxContextWords: 1 },
+    );
+
+    expect(outcome.body).toBe('alpha gamma delta');
+    expect(outcome.changedLines).toEqual([{ line: 1, text: 'alpha gamma' }]);
+    expect(outcome.affectedLines).toEqual([1]);
+  });
+
+  it('clips context windows to the affected lines and attributes them per line', () => {
+    const original = 'first second\nthird fourth';
+    const start = original.indexOf('fourth');
+    const outcome = applySpanEdits(
+      original,
+      [{ start, end: start + 'fourth'.length, newText: 'FOURTH' }],
+      { maxContextWords: 1 },
+    );
+
+    expect(outcome.changedLines).toEqual([{ line: 2, text: 'third FOURTH' }]);
+    expect(outcome.affectedLines).toEqual([2]);
+  });
+
+  it('merges windows of multiple replacements on the same line', () => {
+    const original = 'alpha beta gamma delta epsilon';
+    const beta = original.indexOf('beta');
+    const delta = original.indexOf('delta');
+    const outcome = applySpanEdits(
+      original,
+      [
+        { start: beta, end: beta + 4, newText: 'BETA' },
+        { start: delta, end: delta + 5, newText: 'DELTA' },
+      ],
+      { maxContextWords: 1 },
+    );
+
+    expect(outcome.changedLines).toEqual([
+      { line: 1, text: 'alpha BETA gamma DELTA epsilon' },
+    ]);
+  });
+
+  it('hard-truncates each excerpt to 500 characters including the replacement', () => {
+    const replacement = 'x'.repeat(600);
+    const outcome = applySpanEdits('old', [{ start: 0, end: 3, newText: replacement }], {
+      maxContextWords: 0,
+    });
+
+    expect(outcome.changedLines).toHaveLength(1);
+    expect(outcome.changedLines[0].text).toHaveLength(500);
+    expect(outcome.changedLines[0].text).toBe('x'.repeat(500));
+  });
+
+  it('caps changed_lines, reports untruncated affected_lines and sets the truncation flag', () => {
+    const outcome = applySpanEdits(
+      'old',
+      [{ start: 0, end: 3, newText: 'a\nb\nc\nd\ne\nf\ng\nh\ni\nj' }],
+      { maxChangedLines: 2, maxContextWords: 1 },
+    );
+
+    expect(outcome.affectedLines).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(outcome.changedLines).toEqual([
+      { line: 1, text: 'a' },
+      { line: 2, text: 'b' },
+    ]);
+    expect(outcome.changedLinesTruncated).toBe(true);
+  });
+
+  it('returns no changed_lines entries when max_changed_lines is 0', () => {
+    const outcome = applySpanEdits('old', [{ start: 0, end: 3, newText: 'new' }], {
+      maxChangedLines: 0,
+    });
+
+    expect(outcome.changedLines).toEqual([]);
+    expect(outcome.affectedLines).toEqual([1]);
+    expect(outcome.changedLinesTruncated).toBe(true);
+  });
+
+  it('reports no affected lines and no truncation for an empty edit list', () => {
+    const outcome = applySpanEdits('old', []);
+    expect(outcome.affectedLines).toEqual([]);
+    expect(outcome.changedLines).toEqual([]);
+    expect(outcome.changedLinesTruncated).toBe(false);
+  });
+});

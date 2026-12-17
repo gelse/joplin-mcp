@@ -9,6 +9,8 @@ import {
   detectLineEnding,
   findOccurrences,
   getBodyLines,
+  DEFAULT_MAX_CHANGED_LINES,
+  DEFAULT_MAX_CONTEXT_WORDS,
   type LineBlock,
   type LineEntry,
   type SpanEdit,
@@ -35,6 +37,21 @@ export interface ReadMultinoteResult {
   errors: { note_id: string; error: string }[];
 }
 
+export interface SilentUpdateResult {
+  success: true;
+  updated_time: number;
+}
+
+export interface EditNoteResult extends SilentUpdateResult {
+  length_before: number;
+  length_after: number;
+}
+
+export interface UpdateNoteSectionResult extends EditNoteResult {
+  line_start: number;
+  line_end: number;
+}
+
 export interface ReplaceInNoteResult {
   updated_time: number;
   line_start: number;
@@ -42,6 +59,9 @@ export interface ReplaceInNoteResult {
   length_before: number;
   length_after: number;
   changed_lines: LineEntry[];
+  affected_lines: number[];
+  affected_lines_total: number;
+  changed_lines_truncated: boolean;
 }
 
 export interface ReadNoteLinesResult {
@@ -76,6 +96,10 @@ export interface ToolContext {
   client: JoplinDataClient;
   syncManager?: SyncManager;
   logger: Logger;
+  /** Global default for `replace_in_note`'s `max_changed_lines` (`EDIT_MAX_CHANGED_LINES`). */
+  editMaxChangedLines?: number;
+  /** Global default for `max_context_words` (`EDIT_MAX_CONTEXT_WORDS`). */
+  editMaxContextWords?: number;
 }
 
 export type ToolHandler<TInput = unknown, TOutput = unknown> = (
@@ -369,24 +393,34 @@ export const editNote: ToolHandler<
     is_todo?: boolean | number;
     todo_due?: number;
     expected_updated_time?: number;
+    silent?: boolean;
   },
-  Note
+  EditNoteResult | SilentUpdateResult
 > = async (input, ctx) => {
-  const { note_id, expected_updated_time, ...rest } = input;
-  if (expected_updated_time !== undefined) {
-    const current = await ctx.client.getNote(note_id, ['id', 'updated_time']);
-    if (current.updated_time !== expected_updated_time) {
-      throw new Error(
-        `expected_updated_time mismatch: note updated_time is ${current.updated_time}, expected ${expected_updated_time}; no changes written`,
-      );
-    }
+  const { note_id, expected_updated_time, silent: _omittedSilent, ...rest } = input;
+  void _omittedSilent;
+  const current = await ctx.client.getNote(note_id, ['id', 'body', 'updated_time']);
+  if (
+    expected_updated_time !== undefined &&
+    current.updated_time !== expected_updated_time
+  ) {
+    throw new Error(
+      `expected_updated_time mismatch: note updated_time is ${current.updated_time}, expected ${expected_updated_time}; no changes written`,
+    );
   }
+  const lengthBefore = (current.body ?? '').length;
+  const lengthAfter = rest.body !== undefined ? rest.body.length : lengthBefore;
   const note = await ctx.client.updateNote(note_id, {
     ...rest,
     is_todo: typeof rest.is_todo === 'boolean' ? (rest.is_todo ? 1 : 0) : rest.is_todo,
   });
   if (ctx.syncManager) await ctx.syncManager.triggerSync('edit_note');
-  return note;
+  return {
+    success: true,
+    updated_time: note.updated_time,
+    length_before: lengthBefore,
+    length_after: lengthAfter,
+  };
 };
 
 export const replaceInNote: ToolHandler<
@@ -397,8 +431,11 @@ export const replaceInNote: ToolHandler<
     replacements?: { old_text: string; new_text: string }[];
     replace_all?: boolean;
     expected_updated_time?: number;
+    silent?: boolean;
+    max_changed_lines?: number;
+    max_context_words?: number;
   },
-  ReplaceInNoteResult
+  ReplaceInNoteResult | SilentUpdateResult
 >= async (input, ctx) => {
   const hasPairFields = input.old_text !== undefined || input.new_text !== undefined;
   const hasBatch = input.replacements !== undefined;
@@ -499,7 +536,16 @@ export const replaceInNote: ToolHandler<
     }
   }
 
-  const outcome = applySpanEdits(originalBody, edits);
+  const outcome = applySpanEdits(originalBody, edits, {
+    maxChangedLines:
+      input.max_changed_lines ??
+      ctx.editMaxChangedLines ??
+      DEFAULT_MAX_CHANGED_LINES,
+    maxContextWords:
+      input.max_context_words ??
+      ctx.editMaxContextWords ??
+      DEFAULT_MAX_CONTEXT_WORDS,
+  });
 
   await ctx.client.updateNote(input.note_id, { body: outcome.body });
 
@@ -512,6 +558,15 @@ export const replaceInNote: ToolHandler<
 
   if (ctx.syncManager) await ctx.syncManager.triggerSync('replace_in_note');
 
+  if (input.silent === true) {
+    return {
+      success: true,
+      updated_time: stored.updated_time,
+      length_before: originalBody.length,
+      length_after: outcome.body.length,
+    };
+  }
+
   return {
     updated_time: stored.updated_time,
     line_start: outcome.lineStart,
@@ -519,6 +574,9 @@ export const replaceInNote: ToolHandler<
     length_before: originalBody.length,
     length_after: outcome.body.length,
     changed_lines: outcome.changedLines,
+    affected_lines: outcome.affectedLines,
+    affected_lines_total: outcome.affectedLines.length,
+    changed_lines_truncated: outcome.changedLinesTruncated,
   };
 };
 
@@ -528,8 +586,9 @@ export const updateNoteSection: ToolHandler<
     section: string;
     content: string;
     expected_updated_time?: number;
+    silent?: boolean;
   },
-  ReplaceInNoteResult
+  UpdateNoteSectionResult | SilentUpdateResult
 > = async (input, ctx) => {
   if (!isValidSectionEditPath(input.section)) {
     throw new Error(
@@ -613,7 +672,7 @@ export const updateNoteSection: ToolHandler<
     }
   }
 
-  const outcome = applySpanEdits(originalBody, edits);
+  const outcome = applySpanEdits(originalBody, edits, { maxChangedLines: 0 });
 
   await ctx.client.updateNote(input.note_id, { body: outcome.body });
 
@@ -626,13 +685,22 @@ export const updateNoteSection: ToolHandler<
 
   if (ctx.syncManager) await ctx.syncManager.triggerSync('update_note_section');
 
+  if (input.silent === true) {
+    return {
+      success: true,
+      updated_time: stored.updated_time,
+      length_before: originalBody.length,
+      length_after: outcome.body.length,
+    };
+  }
+
   return {
+    success: true,
     updated_time: stored.updated_time,
     line_start: outcome.lineStart,
     line_end: outcome.lineEnd,
     length_before: originalBody.length,
     length_after: outcome.body.length,
-    changed_lines: outcome.changedLines,
   };
 };
 

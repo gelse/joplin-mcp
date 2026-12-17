@@ -6,7 +6,17 @@ import type { Logger } from '../logger.js';
 import { ToolRegistry } from './tool-registry.js';
 import type { ToolContext } from './tools.js';
 import { extractSchemaShape } from './schemas.js';
-import { ZodError } from 'zod';
+import { ZodError, type ZodIssue } from 'zod';
+
+function describeZodIssue(issue: ZodIssue): string {
+  const path = issue.path.join('.') || '(root)';
+  // Commands/messages that echo the received value could leak caller-supplied
+  // note content; report only the field path and the fact that it was invalid.
+  if (issue.code === 'invalid_enum_value' || issue.code === 'invalid_literal') {
+    return `${path}: invalid value`;
+  }
+  return `${path}: ${issue.message}`;
+}
 
 /**
  * Unified error handler for MCP tool execution.
@@ -19,14 +29,18 @@ export function toolErrorHandler(
   logger: Logger,
 ): { content: Array<{ type: 'text'; text: string }>; isError: true } {
   if (error instanceof ZodError) {
-    logger.warn({ tool: toolName, err: error }, 'MCP tool validation error');
+    logger.warn(
+      {
+        tool: toolName,
+        issues: error.errors.map((e) => ({ path: e.path, code: e.code })),
+      },
+      'MCP tool validation error',
+    );
     return {
       content: [
         {
           type: 'text' as const,
-          text: `Validation error: ${error.errors
-            .map((e) => `${e.path.join('.')}: ${e.message}`)
-            .join('; ')}`,
+          text: `Validation error: ${error.errors.map(describeZodIssue).join('; ')}`,
         },
       ],
       isError: true,
@@ -64,7 +78,9 @@ export async function createMCPServer(
       tool.description,
       extractSchemaShape(tool.schema),
       async (input: unknown) => {
-        logger.debug({ tool: tool.name, input }, 'MCP tool called');
+        const fields =
+          typeof input === 'object' && input !== null ? Object.keys(input) : [];
+        logger.debug({ tool: tool.name, fields }, 'MCP tool called');
         try {
           const result = await registry.executeTool(tool.name, input, ctx);
           // Convert result to MCP content format

@@ -110,12 +110,12 @@ describe('updateNoteSection', () => {
     const result = await expectWrite(context, NESTED_BODY, expected, '1.0', 'replaced own content');
 
     expect(result).toEqual({
+      success: true,
       updated_time: 3000,
       line_start: 4,
       line_end: 4,
       length_before: NESTED_BODY.length,
       length_after: expected.length,
-      changed_lines: [{ line: 4, text: 'replaced own content' }],
     });
   });
 
@@ -131,7 +131,6 @@ describe('updateNoteSection', () => {
 
     const result = await expectWrite(context, NESTED_BODY, expected, '1', 'Replacement chapter');
 
-    expect(result.changed_lines).toEqual([{ line: 3, text: 'Replacement chapter' }]);
     expect(result.line_start).toBe(3);
     expect(result.line_end).toBe(3);
   });
@@ -147,7 +146,6 @@ describe('updateNoteSection', () => {
 
     expect(result.line_start).toBe(1);
     expect(result.line_end).toBe(1);
-    expect(result.changed_lines).toEqual([{ line: 1, text: 'New preamble' }]);
   });
 
   it('replaces nested own content addressed by a multi-component .0 path', async () => {
@@ -158,10 +156,7 @@ describe('updateNoteSection', () => {
 
     expect(result.line_start).toBe(6);
     expect(result.line_end).toBe(7);
-    expect(result.changed_lines).toEqual([
-      { line: 6, text: 'line one' },
-      { line: 7, text: 'line two' },
-    ]);
+    expect(result).not.toHaveProperty('changed_lines');
   });
 
   it('deletes a whole section when content is empty', async () => {
@@ -190,7 +185,8 @@ describe('updateNoteSection', () => {
 
     const result = await expectWrite(context, body, expected, '1.0', 'new own content');
 
-    expect(result.changed_lines).toEqual([{ line: 2, text: 'new own content' }]);
+    expect(result.line_start).toBe(2);
+    expect(result.line_end).toBe(2);
   });
 
   it('inserts own content at EOF when a heading has no body lines', async () => {
@@ -216,7 +212,8 @@ describe('updateNoteSection', () => {
 
     const result = await expectWrite(context, body, expected, '0', 'New preamble');
 
-    expect(result.changed_lines).toEqual([{ line: 1, text: 'New preamble' }]);
+    expect(result.line_start).toBe(1);
+    expect(result.line_end).toBe(1);
   });
 
   it('replaces the entire empty note when updating preamble "0"', async () => {
@@ -240,7 +237,31 @@ describe('updateNoteSection', () => {
 
     const result = await expectWrite(context, body, expected, '1.0', 'new body');
 
-    expect(result.changed_lines).toEqual([{ line: 2, text: 'new body' }]);
+    expect(result.line_start).toBe(2);
+    expect(result.line_end).toBe(2);
+  });
+
+  it('returns only the summary fields when silent is true', async () => {
+    const context = createContext();
+    const expected = NESTED_BODY.replace('old own content', 'replaced own content');
+    mockReads(
+      context,
+      { body: NESTED_BODY, updated_time: 2000 },
+      { body: expected, updated_time: 3000 },
+    );
+    context.client.updateNote.mockResolvedValue({});
+
+    const result = await updateNoteSection(
+      { note_id: 'note1', section: '1.0', content: 'replaced own content', silent: true },
+      context.ctx,
+    );
+
+    expect(result).toEqual({
+      success: true,
+      updated_time: 3000,
+      length_before: NESTED_BODY.length,
+      length_after: expected.length,
+    });
   });
 
   it('rejects a malformed section path before fetching the note', async () => {

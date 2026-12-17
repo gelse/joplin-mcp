@@ -51,12 +51,12 @@ interface ReadNoteLinesResult {
 }
 
 interface UpdateNoteSectionResult {
+  success: true;
   updated_time: number;
   line_start: number;
   line_end: number;
   length_before: number;
   length_after: number;
-  changed_lines: LineEntry[];
 }
 
 interface CallToolResult {
@@ -481,10 +481,13 @@ describe('update_note_section', () => {
       content: 'rewritten detail\nextra detail',
     });
 
-    expect(result.changed_lines).toEqual([
-      { line: 6, text: 'rewritten detail' },
-      { line: 7, text: 'extra detail' },
-    ]);
+    expect(result).toMatchObject({
+      success: true,
+      line_start: 6,
+      line_end: 7,
+    });
+    expect(result).not.toHaveProperty('changed_lines');
+    expect(result.length_before).toBe(SECTION_FIXTURE.length);
 
     const updated = await callTool<NoteResult>(client, 'read_note', { note_id: note.id });
     expect(updated.body).toBe(

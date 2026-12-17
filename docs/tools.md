@@ -149,9 +149,9 @@ Rules and edge cases:
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- |
 | `create_note`   | `{ title (1–500 chars, required), parent_id (32-char hex, **required**), body? (max 1 MB), author? (max 200), source_url? (validated URL), is_todo?, todo_due? (unix ms) }`    | `Note`              |
 | `create_folder` | `{ title (1–500 chars), parent_id? (32-char hex), icon? (JSON-object string) }`                                                                                                 | `Folder`            |
-| `edit_note`     | `{ note_id (required), title?, parent_id?, body?, author?, source_url?, is_todo?, todo_due?, expected_updated_time? }`                                                          | `Note`              |
-| `replace_in_note` | `{ note_id, old_text?, new_text?, replacements?, replace_all?, expected_updated_time? }`                                                                                      | `{ updated_time, line_start, line_end, length_before, length_after, changed_lines: { line, text }[] }` |
-| `update_note_section` | `{ note_id, section, content, expected_updated_time? }`                                                                                                                       | `{ updated_time, line_start, line_end, length_before, length_after, changed_lines: { line, text }[] }` |
+| `edit_note`     | `{ note_id (required), title?, parent_id?, body?, author?, source_url?, is_todo?, todo_due?, expected_updated_time?, silent? }`                                              | `{ success: true, updated_time, length_before, length_after }` |
+| `replace_in_note` | `{ note_id, old_text?, new_text?, replacements?, replace_all?, expected_updated_time?, max_changed_lines?, max_context_words?, silent? }`                                   | `{ updated_time, line_start, line_end, length_before, length_after, changed_lines: { line, text }[], affected_lines, affected_lines_total, changed_lines_truncated }` (or silent summary) |
+| `update_note_section` | `{ note_id, section, content, expected_updated_time?, silent? }`                                                                                                           | `{ success: true, updated_time, line_start, line_end, length_before, length_after }` (or silent summary) |
 | `edit_folder`   | `{ folder_id (required), title?, parent_id?, icon? }`                                                                                                                           | `Folder`            |
 | `create_tag`    | `{ title (1–200 chars) }`                                                                                                                                                       | `Tag`               |
 | `tag_note`      | `{ note_id, tag_id }`                                                                                                                                                           | `NoteTag`           |
@@ -163,6 +163,22 @@ Field-level rules worth knowing before you build a client ([`src/mcp/schemas.ts`
 - **`icon` must be a JSON-object string** with `emoji`, `name`, and `type` fields, e.g. `"{\"emoji\":\"🧙\",\"name\":\"mage\",\"type\":1}"`, max 100 chars. A plain string or raw object is rejected.
 - **`is_todo` accepts a boolean or any number**; any non-zero number means `true`.
 
+### Bounded write responses
+
+All line numbers reported by `edit_note`, `replace_in_note`, and `update_note_section` (`line_start`, `line_end`, `affected_lines`, `changed_lines[].line`) refer to the note **after** the change.
+
+- **`edit_note`** returns `{ success: true, updated_time, length_before, length_after }` instead of echoing the full `Note`. Its optional `silent` flag is accepted for consistency; the response is already minimal. `length_before` requires a pre-write read of `id`, `body`, and `updated_time`.
+- **`update_note_section`** returns `{ success: true, updated_time, line_start, line_end, length_before, length_after }`: no `changed_lines` (its text would just repeat the submitted `content`) and no `affected_lines`.
+- **`replace_in_note`** keeps `updated_time`, `line_start`, `line_end`, `length_before`, `length_after` and reports:
+  - `changed_lines`: `{ line, text }[]`, one entry per affected line. `text` is an excerpt around the replacement: up to `max_context_words` whitespace-delimited words before the replacement, the replacement text itself, and up to `max_context_words` words after it. The replacement text does not count toward those word limits. Windows are computed in the new body, attributed to the affected lines, and merged when a line contains multiple replacements. Deletions use the same before/after window around the deletion point. This excerpting applies on every call.
+  - Each excerpt is hard-truncated to at most 500 characters, including the replacement text.
+  - `max_changed_lines` caps `changed_lines` to the first N affected lines in ascending order (`0` returns no entries). Default `EDIT_MAX_CHANGED_LINES` (30); per-request value wins.
+  - `max_context_words` sets the before/after word window (`0` returns the replacement text only). Default `EDIT_MAX_CONTEXT_WORDS` (10); per-request value wins.
+  - `affected_lines`: the full, untruncated list of affected post-change line numbers.
+  - `affected_lines_total`: length of `affected_lines`.
+  - `changed_lines_truncated`: `true` iff the line-count cap omitted some affected lines.
+- **`silent: true`** on any of the three tools returns exactly `{ success: true, updated_time, length_before, length_after }`: no line bounds, `changed_lines`, `affected_lines`, `affected_lines_total`, or `changed_lines_truncated`. Failures remain MCP errors (`isError: true`) with content-free messages; there is no `success: false` body.
+
 ### `update_note_section`
 
 Replaces a markdown section or only a heading's own content, addressed with the same heading paths as `read_note_section` plus a trailing `.0` edit address:
@@ -170,7 +186,7 @@ Replaces a markdown section or only a heading's own content, addressed with the 
 - **Address forms.** `section: "0"` targets the preamble (before the first heading, or the whole note if it has no headings). A heading path such as `"1"` or `"2.1"` targets the whole section, replacing the heading line plus its own body lines and **all descendants** until the next heading of the same or higher level. A heading path followed by `.0` (e.g. `"1.0"`, `"2.1.0"`) targets only that heading's own body lines between the heading line and the next heading of any level, keeping the heading line and all descendants untouched. The `.0` suffix is an edit-only address form; `"0.0"` never resolves.
 - **Content and line endings.** `content` is a string (max 1 MB); `content: ""` deletes the addressed span (whole section, own content, or preamble). Replacement content is aligned to the note's line-ending style (LF input becomes CRLF for CRLF notes; CRLF becomes LF for LF notes). Multi-line content may be supplied with `\n` separators and is aligned as a whole. When a heading has no own body lines, content is inserted directly after the heading line.
 - **Write, verify, sync.** The handler fetches `id`, `body`, and `updated_time`, resolves the target, writes only `body` via `updateNote`, re-reads the note, and requires the stored body to equal the expected body; otherwise it fails with `re-read verification failed: stored body does not match expected body; the note may have been modified concurrently`. When a `SyncManager` is wired, sync is triggered with `update_note_section` only after verification succeeds (the combined container has none and relies on its periodic loop).
-- **Result.** Returns the same shape as `replace_in_note`: `{ updated_time, line_start, line_end, length_before, length_after, changed_lines }`, with 1-based line bounds in the new body, `changed_lines` listing the touched lines, raw body lengths before/after, and `updated_time` read back from the stored note.
+- **Result.** Returns `{ success: true, updated_time, line_start, line_end, length_before, length_after }` (or the silent summary with `silent: true`), with 1-based post-change line bounds, raw body lengths before/after, and `updated_time` read back from the stored note. It does not return `changed_lines`.
 - **Errors.** Invalid paths fail with `Invalid section path "<path>": ...` before fetching the note; absent paths fail with `Section not found: "<path>"`; stale writes fail with the `expected_updated_time` mismatch message below.
 
 ### `replace_in_note`
@@ -191,10 +207,16 @@ Matching and safety rules:
     "line_end": 3,
     "length_before": 42,
     "length_after": 43,
-    "changed_lines": [{ "line": 2, "text": "new text" }, { "line": 3, "text": "next line" }]
+    "changed_lines": [
+      { "line": 2, "text": "beta new text delta" },
+      { "line": 3, "text": "next line" }
+    ],
+    "affected_lines": [2, 3],
+    "affected_lines_total": 2,
+    "changed_lines_truncated": false
   }
   ```
-  `line_start`/`line_end` are 1-based inclusive bounds in the new body (batch results report min/max across all replacements). `changed_lines` lists the lines touched by replacement text; for a deletion, the line containing the deletion point is reported with its new text, unless the deletion removes that line entirely (then `changed_lines` is `[]` and `line_end` collapses to `line_start` at the deletion point). `length_before`/`length_after` are raw body lengths in characters (including line-ending characters). `updated_time` is read back from the stored note.
+  `line_start`/`line_end` are 1-based inclusive bounds in the new body (batch results report min/max across all replacements). `changed_lines` contains bounded context excerpts as described under [Bounded write responses](#bounded-write-responses); for a deletion, the line containing the deletion point is reported with its excerpt, unless the deletion removes that line entirely (then `changed_lines`/`affected_lines` are `[]` and `line_end` collapses to `line_start` at the deletion point). `length_before`/`length_after` are raw body lengths in characters (including line-ending characters). `updated_time` is read back from the stored note. With `silent: true` only `{ success: true, updated_time, length_before, length_after }` is returned.
 - **Errors.** Important failure messages: `old_text not found in note body`; `old_text occurs N times in note body; add surrounding context or set replace_all: true`; `replacements[i]: old_text occurs N times in note body; batch replacements require exactly one occurrence`; `replacements[i] and replacements[j] overlap in note body; no changes written`; `old_text equals new_text`.
 
 ## Optimistic concurrency (`expected_updated_time`)
@@ -238,6 +260,8 @@ Two error classes are distinguished:
 
 - **Validation errors** (Zod schema mismatch) are logged at `warn` level and name the field path and reason, e.g. `Validation error: note_id: Expected 32-character hex ID`
 - **Execution errors** (API failures, timeouts) are logged at `error` level and read `Error executing <tool>: <message>`
+
+**No note content in errors or logs.** Error responses and log lines never contain actual note content — bodies, titles, or caller-supplied text fields (`body`, `content`, `old_text`, `new_text`, `title`, `searchtext`, `pattern`, etc.). Error messages may reference identifiers and metadata only (`note_id`, section paths, field or replacement indices, counts, lengths, timestamps), e.g. `Bad request (400) accessing notes` without the upstream response body. The MCP server logs only tool names and field names (never raw inputs) at debug level, and validation warnings log issue paths and codes only. Data API error bodies are scrubbed before logging or returning because they may echo note content.
 
 ## Where to read next
 

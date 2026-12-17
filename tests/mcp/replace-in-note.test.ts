@@ -89,6 +89,9 @@ describe('replaceInNote', () => {
       length_before: body.length,
       length_after: expected.length,
       changed_lines: [{ line: 2, text: 'LINE 2' }],
+      affected_lines: [2],
+      affected_lines_total: 1,
+      changed_lines_truncated: false,
     });
     expect(context.syncManager.triggerSync).toHaveBeenCalledWith('replace_in_note');
     expect(context.syncManager.triggerSync).toHaveBeenCalledOnce();
@@ -462,6 +465,128 @@ describe('replaceInNote', () => {
     );
     expect(context.client.updateNote).toHaveBeenCalledOnce();
     expect(context.syncManager.triggerSync).not.toHaveBeenCalled();
+  });
+
+  it('returns only the summary fields when silent is true', async () => {
+    const context = createContext();
+    const body = 'line one\nline two\nline three';
+    const expected = 'line one\nLINE 2\nline three';
+    mockReads(context, { body, updated_time: 2000 }, { body: expected, updated_time: 3000 });
+    context.client.updateNote.mockResolvedValue({});
+
+    const result = await replaceInNote(
+      { note_id: 'note1', old_text: 'line two', new_text: 'LINE 2', silent: true },
+      context.ctx,
+    );
+
+    expect(result).toEqual({
+      success: true,
+      updated_time: 3000,
+      length_before: body.length,
+      length_after: expected.length,
+    });
+  });
+
+  it('returns context excerpts controlled by max_context_words', async () => {
+    const context = createContext();
+    const body = 'alpha beta gamma delta epsilon';
+    const expected = 'alpha beta GAMMA delta epsilon';
+    mockReads(context, { body, updated_time: 2000 }, { body: expected, updated_time: 3000 });
+    context.client.updateNote.mockResolvedValue({});
+
+    const result = await replaceInNote(
+      {
+        note_id: 'note1',
+        old_text: 'gamma',
+        new_text: 'GAMMA',
+        max_context_words: 1,
+      },
+      context.ctx,
+    );
+
+    expect(result).toMatchObject({
+      changed_lines: [{ line: 1, text: 'beta GAMMA delta' }],
+      affected_lines: [1],
+      affected_lines_total: 1,
+      changed_lines_truncated: false,
+    });
+  });
+
+  it('caps changed_lines with max_changed_lines and reports affected_lines', async () => {
+    const context = createContext();
+    const body = 'old';
+    const expected = 'a\nb\nc\nd';
+    mockReads(context, { body, updated_time: 2000 }, { body: expected, updated_time: 3000 });
+    context.client.updateNote.mockResolvedValue({});
+
+    const result = await replaceInNote(
+      {
+        note_id: 'note1',
+        old_text: 'old',
+        new_text: 'a\nb\nc\nd',
+        max_changed_lines: 2,
+      },
+      context.ctx,
+    );
+
+    expect(result).toMatchObject({
+      line_start: 1,
+      line_end: 4,
+      changed_lines: [
+        { line: 1, text: 'a' },
+        { line: 2, text: 'b' },
+      ],
+      affected_lines: [1, 2, 3, 4],
+      affected_lines_total: 4,
+      changed_lines_truncated: true,
+    });
+  });
+
+  it('falls back to ToolContext edit limits and lets per-request values win', async () => {
+    const body = 'alpha beta gamma delta epsilon';
+    const expected = 'alpha beta GAMMA delta epsilon';
+
+    const ctxContext = createContext();
+    ctxContext.ctx.editMaxContextWords = 0;
+    ctxContext.ctx.editMaxChangedLines = 0;
+    mockReads(ctxContext, { body, updated_time: 2000 }, { body: expected, updated_time: 3000 });
+    ctxContext.client.updateNote.mockResolvedValue({});
+
+    const fromContext = await replaceInNote(
+      { note_id: 'note1', old_text: 'gamma', new_text: 'GAMMA' },
+      ctxContext.ctx,
+    );
+    expect(fromContext).toMatchObject({
+      changed_lines: [],
+      affected_lines: [1],
+      affected_lines_total: 1,
+      changed_lines_truncated: true,
+    });
+
+    const overrideContext = createContext();
+    overrideContext.ctx.editMaxContextWords = 0;
+    overrideContext.ctx.editMaxChangedLines = 0;
+    mockReads(
+      overrideContext,
+      { body, updated_time: 2000 },
+      { body: expected, updated_time: 3000 },
+    );
+    overrideContext.client.updateNote.mockResolvedValue({});
+
+    const overridden = await replaceInNote(
+      {
+        note_id: 'note1',
+        old_text: 'gamma',
+        new_text: 'GAMMA',
+        max_context_words: 1,
+        max_changed_lines: 1,
+      },
+      overrideContext.ctx,
+    );
+    expect(overridden).toMatchObject({
+      changed_lines: [{ line: 1, text: 'beta GAMMA delta' }],
+      changed_lines_truncated: false,
+    });
   });
 
   it('propagates client errors from the initial read', async () => {

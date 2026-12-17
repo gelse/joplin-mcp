@@ -22,6 +22,8 @@ services:
     environment:
       - SYNC_INTERVAL_SECONDS=${SYNC_INTERVAL_SECONDS:-300}
       - LOG_LEVEL=${LOG_LEVEL:-info}
+      - EDIT_MAX_CHANGED_LINES=${EDIT_MAX_CHANGED_LINES:-30}
+      - EDIT_MAX_CONTEXT_WORDS=${EDIT_MAX_CONTEXT_WORDS:-10}
       - JOPLIN_MASTER_PASSWORD=${JOPLIN_MASTER_PASSWORD:-}
       # Container always listens on 3000; host remapping is done via MCP_HOST_PORT.
     volumes:

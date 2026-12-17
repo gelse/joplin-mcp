@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- Bound edit-tool responses to avoid echoing note content ([#57](https://github.com/gelse/joplin-mcp/issues/57)):
+  - `replace_in_note` returns `changed_lines` as bounded context excerpts (configurable `max_context_words` / `EDIT_MAX_CONTEXT_WORDS`, default 10; hard-capped at 500 characters per entry), plus `affected_lines`, `affected_lines_total`, and `changed_lines_truncated`; `max_changed_lines` / `EDIT_MAX_CHANGED_LINES` (default 30; `0` returns no excerpt entries) caps the excerpt array
+  - `edit_note` returns `{ success, updated_time, length_before, length_after }` instead of echoing the full `Note`
+  - `update_note_section` returns `{ success, updated_time, line_start, line_end, length_before, length_after }` without `changed_lines`
+  - `edit_note`, `replace_in_note`, and `update_note_section` accept `silent: true` for a summary-only response
+  - Reported line numbers are post-change
+- Errors and logs no longer include note content: raw tool-input debug logging is replaced by field names, Zod warnings log only issue paths/codes, and Data API error response bodies are scrubbed from errors and logs
+
 ## [0.3.2] - 2026-12-15
 
 ### Fixed
