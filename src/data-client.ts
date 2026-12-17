@@ -30,8 +30,9 @@ const SQLITE_BUSY_MAX_RETRIES = 3;
 const SQLITE_BUSY_BASE_DELAY_MS = 500;
 const SQLITE_BUSY_MAX_DELAY_MS = 4000;
 
-type RetryableResult<T> =
-  | { ok: false; retryable: true; status: number; body: string };
+// Internal retry marker. The upstream response body is deliberately not kept:
+// Data API errors may echo note content and must never reach logs or callers.
+type RetryableResult<T> = { ok: false; retryable: true; status: number };
 
 export class JoplinDataClient {
   private readonly baseUrl: string;
@@ -197,6 +198,7 @@ export class JoplinDataClient {
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     let lastError: unknown;
     const isWriteMethod = method === 'POST' || method === 'PUT' || method === 'DELETE';
+    const safePath = path.split('?')[0];
 
     for (let attempt = 0; attempt <= SQLITE_BUSY_MAX_RETRIES; attempt++) {
       if (attempt > 0) {
@@ -206,7 +208,7 @@ export class JoplinDataClient {
             SQLITE_BUSY_MAX_DELAY_MS,
           ) + Math.floor(Math.random() * SQLITE_BUSY_BASE_DELAY_MS);
         this.logger.info(
-          { attempt, maxRetries: SQLITE_BUSY_MAX_RETRIES, delay, method, path },
+          { attempt, maxRetries: SQLITE_BUSY_MAX_RETRIES, delay, method, path: safePath },
           `Retrying after SQLITE_BUSY (attempt ${attempt}/${SQLITE_BUSY_MAX_RETRIES})`,
         );
         await new Promise((resolve) => setTimeout(resolve, delay));
@@ -225,13 +227,12 @@ export class JoplinDataClient {
         // Only retry GET requests — writes must not be retried (duplicate risk)
         if (isWriteMethod) {
           this.logger.warn(
-            { method, path, status: result.status },
+            { method, path: safePath, status: result.status },
             'SQLITE_BUSY on write operation — not retrying to avoid duplicates',
           );
           throw new DataApiError(
-            `Server error (${result.status}) accessing ${path.split('/').filter(Boolean)[0] || 'resource'} — not retrying to avoid duplicates`,
+            `Server error (${result.status}) accessing ${safePath.split('/').filter(Boolean)[0] || 'resource'} — not retrying to avoid duplicates`,
             result.status,
-            result.body,
           );
         }
         lastError = result;
@@ -243,15 +244,13 @@ export class JoplinDataClient {
 
     // All retries exhausted
     const finalStatus = (lastError as { status?: number } | undefined)?.status ?? 500;
-    const finalBody = (lastError as { body?: string })?.body;
     this.logger.error(
-      { method, path, retries: SQLITE_BUSY_MAX_RETRIES, status: finalStatus, body: finalBody },
+      { method, path: safePath, retries: SQLITE_BUSY_MAX_RETRIES, status: finalStatus },
       'SQLITE_BUSY retries exhausted',
     );
     throw new DataApiError(
-      `Server error (${finalStatus}) accessing ${path.split('/').filter(Boolean)[0] || 'resource'} — SQLITE_BUSY after ${SQLITE_BUSY_MAX_RETRIES} retries`,
+      `Server error (${finalStatus}) accessing ${safePath.split('/').filter(Boolean)[0] || 'resource'} — SQLITE_BUSY after ${SQLITE_BUSY_MAX_RETRIES} retries`,
       finalStatus,
-      finalBody,
     );
   }
 
@@ -263,6 +262,8 @@ export class JoplinDataClient {
     attempt = 0,
   ): Promise<T | RetryableResult<T>> {
     const url = `${this.baseUrl}${this.appendToken(path)}`;
+    const safePath = path.split('?')[0];
+    const resourceType = safePath.split('/').filter(Boolean)[0] || 'resource';
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -273,7 +274,7 @@ export class JoplinDataClient {
       Object.assign(headers, authHeaders);
     }
 
-    this.logger.debug({ method, path, isRetry }, 'Data API request');
+    this.logger.debug({ method, path: safePath, isRetry }, 'Data API request');
 
     const response = await fetch(url, {
       method,
@@ -300,52 +301,46 @@ export class JoplinDataClient {
     }
 
     if (response.status === 404) {
-      const segments = path.split('/').filter(Boolean);
-      const resourceType = segments[0] || 'resource';
+      const segments = safePath.split('/').filter(Boolean);
       const id = segments[1] || 'unknown';
-      this.logger.debug({ status: 404, path }, 'Request failed');
+      this.logger.debug({ status: 404, path: safePath }, 'Request failed');
       throw new NotFoundError(resourceType, id);
     }
     if (response.status === 409) {
-      const segments = path.split('/').filter(Boolean);
-      const resourceType = segments[0] || 'resource';
+      const segments = safePath.split('/').filter(Boolean);
       const id = segments[1] || 'unknown';
-      this.logger.debug({ status: 409, path }, 'Request failed');
+      this.logger.debug({ status: 409, path: safePath }, 'Request failed');
       throw new ConflictError(resourceType, id);
     }
     if (response.status === 400) {
-      const body = await response.text().catch(() => '');
-      this.logger.debug({ status: 400, path, body }, 'Request failed');
-      throw new ValidationError(body || `Bad request: ${path}`);
+      // The response body may echo note content; never log or return it.
+      this.logger.debug({ status: 400, path: safePath }, 'Request failed');
+      throw new ValidationError(`Bad request (400) accessing ${resourceType}`);
     }
     if (response.status === 403) {
-      const body = await response.text().catch(() => '');
-      this.logger.debug({ status: 403, path, body }, 'Request failed');
-      throw new AuthError(`Forbidden: ${body || path}`);
+      this.logger.debug({ status: 403, path: safePath }, 'Request failed');
+      throw new AuthError(`Forbidden (403) accessing ${resourceType}`);
     }
     if ([500, 502, 503].includes(response.status)) {
-      const resourceType = path.split('/').filter(Boolean)[0] || 'resource';
       const body = await response.text().catch(() => '');
       if (body.includes('SQLITE_BUSY')) {
         this.logger.warn(
-          { status: response.status, path, attempt, maxRetries: SQLITE_BUSY_MAX_RETRIES },
+          { status: response.status, path: safePath, attempt, maxRetries: SQLITE_BUSY_MAX_RETRIES },
           'SQLITE_BUSY detected, returning retryable result',
         );
-        return { ok: false, retryable: true, status: response.status, body };
+        return { ok: false, retryable: true, status: response.status };
       }
-      this.logger.debug({ status: response.status, path }, 'Request failed');
+      this.logger.debug({ status: response.status, path: safePath }, 'Request failed');
       throw new DataApiError(
         `Server error (${response.status}) accessing ${resourceType}`,
         response.status,
-        body,
       );
     }
     if (!response.ok) {
-      const body = await response.text().catch(() => '');
+      await response.text().catch(() => '');
       throw new DataApiError(
         `Joplin Data API error: ${response.status} ${response.statusText}`,
         response.status,
-        body,
       );
     }
 

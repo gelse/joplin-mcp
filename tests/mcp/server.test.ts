@@ -168,9 +168,10 @@ describe('MCP Server', () => {
       await handler({ input: 'data' });
 
       expect(mockLogger.debug).toHaveBeenCalledWith(
-        { tool: 'test_tool', input: { input: 'data' } },
+        { tool: 'test_tool', fields: ['input'] },
         'MCP tool called',
       );
+      expect(JSON.stringify(mockLogger.debug.mock.calls)).not.toContain('"data"');
     });
 
     it('handles tool handler errors gracefully', async () => {
@@ -234,7 +235,88 @@ describe('MCP Server', () => {
       await handler({});
 
       expect(mockLogger.warn).toHaveBeenCalledWith(
-        { tool: 'zod_failing_tool', err: zodError },
+        {
+          tool: 'zod_failing_tool',
+          issues: [{ path: ['name'], code: 'invalid_type' }],
+        },
+        'MCP tool validation error',
+      );
+    });
+
+    it('does not echo invalid enum values in validation errors', async () => {
+      mockGetAllTools.mockReturnValue([
+        {
+          name: 'enum_tool',
+          description: 'Enum field',
+          schema: z.object({ type: z.enum(['note', 'folder']) }),
+        },
+      ]);
+
+      // The default Zod message quotes the received value; the response must not.
+      const zodError = new z.ZodError([
+        {
+          code: 'invalid_enum_value',
+          options: ['note', 'folder'],
+          received: 'note with SECRET BODY TEXT',
+          path: ['type'],
+          message:
+            "Invalid enum value. Expected 'note' | 'folder', received 'note with SECRET BODY TEXT'",
+        },
+      ]);
+      mockExecuteTool.mockRejectedValue(zodError);
+
+      const { createMCPServer } = await import('../../src/mcp/server.js');
+      await createMCPServer(mockRegistry as any, mockCtx as any, mockLogger);
+
+      const handler = mockToolFn.mock.calls[0][3];
+      const result = await handler({ type: 'note with SECRET BODY TEXT' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe('Validation error: type: invalid value');
+      expect(result.content[0].text).not.toContain('SECRET BODY TEXT');
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        {
+          tool: 'enum_tool',
+          issues: [{ path: ['type'], code: 'invalid_enum_value' }],
+        },
+        'MCP tool validation error',
+      );
+    });
+
+    it('does not echo invalid literal values in validation errors', async () => {
+      mockGetAllTools.mockReturnValue([
+        {
+          name: 'literal_tool',
+          description: 'Literal field',
+          schema: z.object({ flag: z.literal(true) }),
+        },
+      ]);
+
+      const zodError = new z.ZodError([
+        {
+          code: 'invalid_literal',
+          expected: true,
+          received: 'SECRET BODY TEXT',
+          path: ['flag'],
+          message: 'Invalid literal value, expected true, received "SECRET BODY TEXT"',
+        },
+      ]);
+      mockExecuteTool.mockRejectedValue(zodError);
+
+      const { createMCPServer } = await import('../../src/mcp/server.js');
+      await createMCPServer(mockRegistry as any, mockCtx as any, mockLogger);
+
+      const handler = mockToolFn.mock.calls[0][3];
+      const result = await handler({ flag: 'SECRET BODY TEXT' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe('Validation error: flag: invalid value');
+      expect(result.content[0].text).not.toContain('SECRET BODY TEXT');
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        {
+          tool: 'literal_tool',
+          issues: [{ path: ['flag'], code: 'invalid_literal' }],
+        },
         'MCP tool validation error',
       );
     });

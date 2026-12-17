@@ -9,6 +9,12 @@ import {
   CreateNoteSchema,
   CreateFolderSchema,
   EditNoteSchema,
+  ReplaceInNoteSchema,
+  UpdateNoteSectionSchema,
+  ReadNoteLinesSchema,
+  ReadNoteSectionSchema,
+  ListSectionsSchema,
+  FindSectionsSchema,
   EditFolderSchema,
   CreateTagSchema,
   TagNoteSchema,
@@ -528,9 +534,213 @@ describe('EditNoteSchema', () => {
     expect(result.source_url).toBe('https://example.com');
   });
 
+  it('accepts optional expected_updated_time', () => {
+    const result = EditNoteSchema.parse({
+      note_id: VALID_ID_A,
+      title: 'Updated',
+      expected_updated_time: 1700000000000,
+    });
+    expect(result.expected_updated_time).toBe(1700000000000);
+  });
+
+  it('rejects non-integer or negative expected_updated_time', () => {
+    expect(() =>
+      EditNoteSchema.parse({ note_id: VALID_ID_A, expected_updated_time: 1.5 }),
+    ).toThrow();
+    expect(() =>
+      EditNoteSchema.parse({ note_id: VALID_ID_A, expected_updated_time: -1 }),
+    ).toThrow();
+    expect(() =>
+      EditNoteSchema.parse({ note_id: VALID_ID_A, expected_updated_time: 'soon' }),
+    ).toThrow();
+  });
+
   it('strips unknown properties', () => {
     const result = EditNoteSchema.parse({ note_id: VALID_ID_A, extra: true });
     expect(result).toEqual({ note_id: VALID_ID_A });
+  });
+});
+
+// =============================================================================
+// Schema: ReplaceInNoteSchema
+// =============================================================================
+describe('ReplaceInNoteSchema', () => {
+  it('accepts pair mode', () => {
+    const result = ReplaceInNoteSchema.parse({
+      note_id: VALID_ID_A,
+      old_text: 'old',
+      new_text: 'new',
+    });
+    expect(result).toEqual({ note_id: VALID_ID_A, old_text: 'old', new_text: 'new' });
+  });
+
+  it('accepts empty new_text (deletion)', () => {
+    const result = ReplaceInNoteSchema.parse({
+      note_id: VALID_ID_A,
+      old_text: 'old',
+      new_text: '',
+    });
+    expect(result.new_text).toBe('');
+  });
+
+  it('accepts batch mode with 1 and 50 replacements', () => {
+    const one = ReplaceInNoteSchema.parse({
+      note_id: VALID_ID_A,
+      replacements: [{ old_text: 'a', new_text: 'b' }],
+    });
+    expect(one.replacements).toHaveLength(1);
+    const fifty = ReplaceInNoteSchema.parse({
+      note_id: VALID_ID_A,
+      replacements: Array.from({ length: 50 }, (_, i) => ({
+        old_text: `old${i}`,
+        new_text: `new${i}`,
+      })),
+    });
+    expect(fifty.replacements).toHaveLength(50);
+  });
+
+  it('accepts replace_all and expected_updated_time', () => {
+    const result = ReplaceInNoteSchema.parse({
+      note_id: VALID_ID_A,
+      old_text: 'a',
+      new_text: 'b',
+      replace_all: true,
+      expected_updated_time: 1700000000000,
+    });
+    expect(result.replace_all).toBe(true);
+    expect(result.expected_updated_time).toBe(1700000000000);
+  });
+
+  it('rejects missing or invalid note_id', () => {
+    expect(() => ReplaceInNoteSchema.parse({ old_text: 'a', new_text: 'b' })).toThrow();
+    expect(() =>
+      ReplaceInNoteSchema.parse({ note_id: 'bad', old_text: 'a', new_text: 'b' }),
+    ).toThrow();
+  });
+
+  it('rejects empty old_text and oversized fields', () => {
+    expect(() =>
+      ReplaceInNoteSchema.parse({ note_id: VALID_ID_A, old_text: '', new_text: 'b' }),
+    ).toThrow();
+    const tooLong = 'a'.repeat(1_000_001);
+    expect(() =>
+      ReplaceInNoteSchema.parse({ note_id: VALID_ID_A, old_text: tooLong, new_text: 'b' }),
+    ).toThrow();
+    expect(() =>
+      ReplaceInNoteSchema.parse({ note_id: VALID_ID_A, old_text: 'a', new_text: tooLong }),
+    ).toThrow();
+  });
+
+  it('rejects empty, oversized, or malformed replacements', () => {
+    expect(() => ReplaceInNoteSchema.parse({ note_id: VALID_ID_A, replacements: [] })).toThrow();
+    expect(() =>
+      ReplaceInNoteSchema.parse({
+        note_id: VALID_ID_A,
+        replacements: Array.from({ length: 51 }, () => ({ old_text: 'a', new_text: 'b' })),
+      }),
+    ).toThrow();
+    expect(() =>
+      ReplaceInNoteSchema.parse({
+        note_id: VALID_ID_A,
+        replacements: [{ old_text: '', new_text: 'b' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      ReplaceInNoteSchema.parse({
+        note_id: VALID_ID_A,
+        replacements: [{ old_text: 'a' }],
+      }),
+    ).toThrow();
+  });
+
+  it('rejects invalid replace_all and expected_updated_time types', () => {
+    expect(() =>
+      ReplaceInNoteSchema.parse({
+        note_id: VALID_ID_A,
+        old_text: 'a',
+        new_text: 'b',
+        replace_all: 'yes',
+      }),
+    ).toThrow();
+    expect(() =>
+      ReplaceInNoteSchema.parse({
+        note_id: VALID_ID_A,
+        old_text: 'a',
+        new_text: 'b',
+        expected_updated_time: 1.5,
+      }),
+    ).toThrow();
+    expect(() =>
+      ReplaceInNoteSchema.parse({
+        note_id: VALID_ID_A,
+        old_text: 'a',
+        new_text: 'b',
+        expected_updated_time: -1,
+      }),
+    ).toThrow();
+  });
+
+  it('strips unknown properties', () => {
+    const result = ReplaceInNoteSchema.parse({
+      note_id: VALID_ID_A,
+      old_text: 'a',
+      new_text: 'b',
+      extra: true,
+    });
+    expect(result).toEqual({ note_id: VALID_ID_A, old_text: 'a', new_text: 'b' });
+  });
+});
+
+// =============================================================================
+// Schema: ReadNoteLinesSchema
+// =============================================================================
+describe('ReadNoteLinesSchema', () => {
+  it('accepts only note_id and strips unknown properties', () => {
+    const result = ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, extra: true });
+    expect(result).toEqual({ note_id: VALID_ID_A });
+  });
+
+  it('accepts all optional fields', () => {
+    const input = {
+      note_id: VALID_ID_A,
+      start_line: 2,
+      end_line: 10,
+      pattern: 'foo',
+      ignore_case: true,
+      around: 50,
+      max_chars: 3500,
+    };
+    expect(ReadNoteLinesSchema.parse(input)).toEqual(input);
+  });
+
+  it('accepts boundary values', () => {
+    expect(ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, around: 0, max_chars: 1 }).around).toBe(
+      0,
+    );
+    expect(
+      ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, start_line: 1, end_line: 1 }).end_line,
+    ).toBe(1);
+  });
+
+  it('rejects invalid note_id and empty pattern', () => {
+    expect(() => ReadNoteLinesSchema.parse({})).toThrow();
+    expect(() => ReadNoteLinesSchema.parse({ note_id: 'bad' })).toThrow();
+    expect(() => ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, pattern: '' })).toThrow();
+  });
+
+  it('rejects out-of-range start_line, end_line, around, and max_chars', () => {
+    expect(() => ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, start_line: 0 })).toThrow();
+    expect(() => ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, end_line: 0 })).toThrow();
+    expect(() => ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, start_line: 1.5 })).toThrow();
+    expect(() => ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, around: -1 })).toThrow();
+    expect(() => ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, around: 51 })).toThrow();
+    expect(() => ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, max_chars: 0 })).toThrow();
+    expect(() => ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, max_chars: 3501 })).toThrow();
+  });
+
+  it('rejects wrong types', () => {
+    expect(() => ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, pattern: 1 })).toThrow();
+    expect(() => ReadNoteLinesSchema.parse({ note_id: VALID_ID_A, ignore_case: 'no' })).toThrow();
   });
 });
 
@@ -896,5 +1106,304 @@ describe('extractSchemaShape', () => {
     expect(validationSchema.parse({ name: 'hello' })).toEqual({ name: 'hello' });
     expect(() => validationSchema.parse({ name: '' })).toThrow();
     expect(() => validationSchema.parse({ name: 123 })).toThrow();
+  });
+});
+
+// =============================================================================
+// Schema: ReadNoteSectionSchema
+// =============================================================================
+describe('ReadNoteSectionSchema', () => {
+  it('accepts required fields and optional max_chars', () => {
+    expect(ReadNoteSectionSchema.parse({ note_id: VALID_ID_A, section: '2.1' })).toEqual({
+      note_id: VALID_ID_A,
+      section: '2.1',
+    });
+    expect(
+      ReadNoteSectionSchema.parse({ note_id: VALID_ID_A, section: '0', max_chars: 3500 }),
+    ).toEqual({ note_id: VALID_ID_A, section: '0', max_chars: 3500 });
+  });
+
+  it('accepts section strings at length bounds', () => {
+    expect(ReadNoteSectionSchema.parse({ note_id: VALID_ID_A, section: '1' }).section).toBe('1');
+    expect(
+      ReadNoteSectionSchema.parse({ note_id: VALID_ID_A, section: 'x'.repeat(100) }).section,
+    ).toHaveLength(100);
+  });
+
+  it('rejects missing fields and invalid IDs', () => {
+    expect(() => ReadNoteSectionSchema.parse({ section: '1' })).toThrow();
+    expect(() => ReadNoteSectionSchema.parse({ note_id: VALID_ID_A })).toThrow();
+    expect(() => ReadNoteSectionSchema.parse({ note_id: 'not-an-id', section: '1' })).toThrow();
+  });
+
+  it('rejects empty or too-long section strings', () => {
+    expect(() => ReadNoteSectionSchema.parse({ note_id: VALID_ID_A, section: '' })).toThrow();
+    expect(() =>
+      ReadNoteSectionSchema.parse({ note_id: VALID_ID_A, section: 'x'.repeat(101) }),
+    ).toThrow();
+  });
+
+  it('rejects max_chars outside 1-3500 or non-integer', () => {
+    for (const maxChars of [0, -1, 3501, 1.5]) {
+      expect(() =>
+        ReadNoteSectionSchema.parse({ note_id: VALID_ID_A, section: '1', max_chars: maxChars }),
+      ).toThrow();
+    }
+    expect(
+      ReadNoteSectionSchema.parse({ note_id: VALID_ID_A, section: '1', max_chars: 1 }).max_chars,
+    ).toBe(1);
+  });
+
+  it('strips unknown properties', () => {
+    expect(
+      ReadNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '1',
+        expected_updated_time: 123,
+        unknown: true,
+      }),
+    ).toEqual({ note_id: VALID_ID_A, section: '1' });
+  });
+});
+
+// =============================================================================
+// Schema: ListSectionsSchema
+// =============================================================================
+describe('ListSectionsSchema', () => {
+  it('accepts note_id with or without depth', () => {
+    expect(ListSectionsSchema.parse({ note_id: VALID_ID_A })).toEqual({ note_id: VALID_ID_A });
+    for (const depth of [1, 2, 3, 4, 5, 6]) {
+      expect(ListSectionsSchema.parse({ note_id: VALID_ID_A, depth })).toEqual({
+        note_id: VALID_ID_A,
+        depth,
+      });
+    }
+  });
+
+  it('rejects depth 0, >6, non-integer and non-number', () => {
+    for (const depth of [0, 7, -1, 1.5]) {
+      expect(() => ListSectionsSchema.parse({ note_id: VALID_ID_A, depth })).toThrow();
+    }
+    expect(() => ListSectionsSchema.parse({ note_id: VALID_ID_A, depth: '2' })).toThrow();
+  });
+
+  it('rejects missing or invalid note_id', () => {
+    expect(() => ListSectionsSchema.parse({})).toThrow();
+    expect(() => ListSectionsSchema.parse({ note_id: 'abc' })).toThrow();
+  });
+
+  it('strips unknown properties', () => {
+    expect(ListSectionsSchema.parse({ note_id: VALID_ID_A, unknown: 1 })).toEqual({
+      note_id: VALID_ID_A,
+    });
+  });
+});
+
+// =============================================================================
+// Schema: UpdateNoteSectionSchema
+// =============================================================================
+describe('UpdateNoteSectionSchema', () => {
+  it('accepts required fields and optional expected_updated_time', () => {
+    expect(
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '1.0',
+        content: 'new content',
+      }),
+    ).toEqual({ note_id: VALID_ID_A, section: '1.0', content: 'new content' });
+    expect(
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '0',
+        content: '',
+        expected_updated_time: 123,
+      }),
+    ).toEqual({
+      note_id: VALID_ID_A,
+      section: '0',
+      content: '',
+      expected_updated_time: 123,
+    });
+  });
+
+  it('accepts section and content at length bounds', () => {
+    expect(
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '1'.repeat(100),
+        content: 'x'.repeat(1_000_000),
+      }).section,
+    ).toHaveLength(100);
+  });
+
+  it('rejects missing fields, invalid IDs and out-of-range bounds', () => {
+    expect(() => UpdateNoteSectionSchema.parse({ section: '1', content: 'x' })).toThrow();
+    expect(() => UpdateNoteSectionSchema.parse({ note_id: VALID_ID_A, content: 'x' })).toThrow();
+    expect(() => UpdateNoteSectionSchema.parse({ note_id: VALID_ID_A, section: '1' })).toThrow();
+    expect(() =>
+      UpdateNoteSectionSchema.parse({ note_id: 'not-an-id', section: '1', content: 'x' }),
+    ).toThrow();
+    expect(() =>
+      UpdateNoteSectionSchema.parse({ note_id: VALID_ID_A, section: '', content: 'x' }),
+    ).toThrow();
+    expect(() =>
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: 'x'.repeat(101),
+        content: 'x',
+      }),
+    ).toThrow();
+    expect(() =>
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '1',
+        content: 'x'.repeat(1_000_001),
+      }),
+    ).toThrow();
+    for (const expectedUpdatedTime of [-1, 1.5, '1']) {
+      expect(() =>
+        UpdateNoteSectionSchema.parse({
+          note_id: VALID_ID_A,
+          section: '1',
+          content: 'x',
+          expected_updated_time: expectedUpdatedTime,
+        }),
+      ).toThrow();
+    }
+  });
+
+  it('strips unknown properties', () => {
+    expect(
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '1',
+        content: 'x',
+        unknown: true,
+      }),
+    ).toEqual({ note_id: VALID_ID_A, section: '1', content: 'x' });
+  });
+});
+
+// =============================================================================
+// Schema: FindSectionsSchema
+// =============================================================================
+describe('FindSectionsSchema', () => {
+  it('accepts searchtext with optional case_sensitive', () => {
+    expect(FindSectionsSchema.parse({ note_id: VALID_ID_A, searchtext: 'ab' })).toEqual({
+      note_id: VALID_ID_A,
+      searchtext: 'ab',
+    });
+    expect(
+      FindSectionsSchema.parse({
+        note_id: VALID_ID_A,
+        searchtext: 'ab',
+        case_sensitive: false,
+      }),
+    ).toEqual({ note_id: VALID_ID_A, searchtext: 'ab', case_sensitive: false });
+    expect(
+      FindSectionsSchema.parse({
+        note_id: VALID_ID_A,
+        searchtext: 'ab',
+        case_sensitive: true,
+      }),
+    ).toEqual({ note_id: VALID_ID_A, searchtext: 'ab', case_sensitive: true });
+  });
+
+  it('accepts searchtext at length bounds', () => {
+    expect(FindSectionsSchema.parse({ note_id: VALID_ID_A, searchtext: 'ab' }).searchtext).toBe(
+      'ab',
+    );
+    expect(
+      FindSectionsSchema.parse({ note_id: VALID_ID_A, searchtext: 'x'.repeat(1000) }).searchtext,
+    ).toHaveLength(1000);
+  });
+
+  it('rejects empty, 1-char and >1000-char searchtext', () => {
+    expect(() => FindSectionsSchema.parse({ note_id: VALID_ID_A, searchtext: '' })).toThrow();
+    expect(() => FindSectionsSchema.parse({ note_id: VALID_ID_A, searchtext: 'a' })).toThrow();
+    expect(() =>
+      FindSectionsSchema.parse({ note_id: VALID_ID_A, searchtext: 'x'.repeat(1001) }),
+    ).toThrow();
+  });
+
+  it('rejects non-boolean case_sensitive and missing fields', () => {
+    expect(() =>
+      FindSectionsSchema.parse({ note_id: VALID_ID_A, searchtext: 'ab', case_sensitive: 'true' }),
+    ).toThrow();
+    expect(() => FindSectionsSchema.parse({ searchtext: 'ab' })).toThrow();
+    expect(() => FindSectionsSchema.parse({ note_id: VALID_ID_A })).toThrow();
+  });
+
+  it('strips unknown properties', () => {
+    expect(
+      FindSectionsSchema.parse({ note_id: VALID_ID_A, searchtext: 'ab', depth: 1, unknown: true }),
+    ).toEqual({ note_id: VALID_ID_A, searchtext: 'ab' });
+  });
+});
+
+describe('bounded edit-tool schemas', () => {
+  it('accepts silent on edit_note, replace_in_note, and update_note_section', () => {
+    expect(
+      EditNoteSchema.parse({ note_id: VALID_ID_A, silent: true }).silent,
+    ).toBe(true);
+    expect(
+      ReplaceInNoteSchema.parse({
+        note_id: VALID_ID_A,
+        old_text: 'a',
+        new_text: 'b',
+        silent: true,
+      }).silent,
+    ).toBe(true);
+    expect(
+      UpdateNoteSectionSchema.parse({
+        note_id: VALID_ID_A,
+        section: '0',
+        content: 'x',
+        silent: false,
+      }).silent,
+    ).toBe(false);
+  });
+
+  it('accepts non-negative integer max_changed_lines, max_context_words, and max_excerpt_chars on replace_in_note', () => {
+    const result = ReplaceInNoteSchema.parse({
+      note_id: VALID_ID_A,
+      old_text: 'a',
+      new_text: 'b',
+      max_changed_lines: 0,
+      max_context_words: 0,
+      max_excerpt_chars: 0,
+    });
+    expect(result.max_changed_lines).toBe(0);
+    expect(result.max_context_words).toBe(0);
+    expect(result.max_excerpt_chars).toBe(0);
+  });
+
+  it('rejects negative, fractional, or non-numeric line/context/excerpt limits', () => {
+    for (const field of ['max_changed_lines', 'max_context_words', 'max_excerpt_chars']) {
+      expect(() =>
+        ReplaceInNoteSchema.parse({
+          note_id: VALID_ID_A,
+          old_text: 'a',
+          new_text: 'b',
+          [field]: -1,
+        }),
+      ).toThrow();
+      expect(() =>
+        ReplaceInNoteSchema.parse({
+          note_id: VALID_ID_A,
+          old_text: 'a',
+          new_text: 'b',
+          [field]: 1.5,
+        }),
+      ).toThrow();
+      expect(() =>
+        ReplaceInNoteSchema.parse({
+          note_id: VALID_ID_A,
+          old_text: 'a',
+          new_text: 'b',
+          [field]: 'many',
+        }),
+      ).toThrow();
+    }
   });
 });

@@ -894,7 +894,8 @@ describe('JoplinDataClient', () => {
       const err = await client.listNotes().catch((e: unknown) => e as DataApiError);
       expect(err).toBeInstanceOf(DataApiError);
       expect((err as DataApiError).statusCode).toBe(500);
-      expect((err as DataApiError).responseBody).toBe('oh no');
+      expect(err.message).not.toContain('oh no');
+      expect('responseBody' in err).toBe(false);
     });
 
     it('429 response throws DataApiError (rate limiting — catch-all branch)', async () => {
@@ -905,7 +906,8 @@ describe('JoplinDataClient', () => {
       const err = await client.listNotes().catch((e: unknown) => e as DataApiError);
       expect(err).toBeInstanceOf(DataApiError);
       expect((err as DataApiError).statusCode).toBe(429);
-      expect((err as DataApiError).responseBody).toBe('Rate limit exceeded');
+      expect(err.message).not.toContain('Rate limit exceeded');
+      expect('responseBody' in err).toBe(false);
     });
 
     it('502 response throws DataApiError with server error message', async () => {
@@ -915,7 +917,8 @@ describe('JoplinDataClient', () => {
       expect(err).toBeInstanceOf(DataApiError);
       expect((err as DataApiError).statusCode).toBe(502);
       expect((err as DataApiError).message).toContain('Server error');
-      expect((err as DataApiError).responseBody).toBe('upstream error');
+      expect(err.message).not.toContain('upstream error');
+      expect('responseBody' in err).toBe(false);
     });
 
     it('503 response throws DataApiError with server error message', async () => {
@@ -927,7 +930,8 @@ describe('JoplinDataClient', () => {
       expect(err).toBeInstanceOf(DataApiError);
       expect((err as DataApiError).statusCode).toBe(503);
       expect((err as DataApiError).message).toContain('Server error');
-      expect((err as DataApiError).responseBody).toBe('down for maintenance');
+      expect(err.message).not.toContain('down for maintenance');
+      expect('responseBody' in err).toBe(false);
     });
 
     // =====================================================================
@@ -964,9 +968,9 @@ describe('JoplinDataClient', () => {
         }
       });
 
-      it('400 error message passes API response body for transparency', async () => {
+      it('400 error message omits the API response body (may echo note content)', async () => {
         mockFetch.mockResolvedValueOnce(
-          errorResponse(400, 'Bad Request', 'internal: invalid field "password"'),
+          errorResponse(400, 'Bad Request', 'internal: note body "secret body text"'),
         );
 
         try {
@@ -975,27 +979,47 @@ describe('JoplinDataClient', () => {
         } catch (e: unknown) {
           const err = e as ValidationError;
           expect(err).toBeInstanceOf(ValidationError);
-          // Message should pass through the API's actual error body verbatim for transparency
-          expect(err.message).toBe('internal: invalid field "password"');
+          expect(err.message).toBe('Bad request (400) accessing notes');
+          expect(err.message).not.toContain('secret body text');
         }
       });
 
-      it('logs full request details at DEBUG level for diagnostics', async () => {
+      it('logs diagnostics at DEBUG level without response bodies', async () => {
         mockFetch.mockResolvedValueOnce(
-          errorResponse(400, 'Bad Request', 'sensitive internal error'),
+          errorResponse(400, 'Bad Request', 'sensitive note content'),
         );
 
         await client.listNotes().catch(() => {});
 
-        // Should log the diagnostic details at DEBUG level
         expect(mockLogger.debug).toHaveBeenCalledWith(
-          expect.objectContaining({
-            status: 400,
-            path: expect.any(String),
-            body: 'sensitive internal error',
-          }),
+          expect.objectContaining({ status: 400, path: expect.any(String) }),
           'Request failed',
         );
+        expect(JSON.stringify(mockLogger.debug.mock.calls)).not.toContain('sensitive note content');
+      });
+
+      it('403 error message omits the API response body', async () => {
+        mockFetch.mockResolvedValueOnce(
+          errorResponse(403, 'Forbidden', 'secret note body text'),
+        );
+
+        try {
+          await client.listNotes();
+          expect.unreachable('should have thrown');
+        } catch (e: unknown) {
+          const err = e as AuthError;
+          expect(err).toBeInstanceOf(AuthError);
+          expect(err.message).toBe('Forbidden (403) accessing notes');
+          expect(err.message).not.toContain('secret note body text');
+        }
+      });
+
+      it('search request debug logs omit the search query text', async () => {
+        mockFetch.mockResolvedValueOnce(okResponse({ items: [], has_more: false }));
+
+        await client.search({ query: 'secret note phrase', type: 'note' });
+
+        expect(JSON.stringify(mockLogger.debug.mock.calls)).not.toContain('secret note phrase');
       });
     });
 

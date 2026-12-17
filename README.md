@@ -2,7 +2,7 @@
 
 ## What it does
 
-An MCP (Model Context Protocol) server for Joplin. A single Docker container syncs with your Joplin Server and exposes that workspace to MCP-aware clients via 17 tools covering notes, notebooks, tags, search, and sync status. Your AI client can list, read, search, create, edit, and delete notes, notebooks, and tags; writes persist locally and reach Joplin Server on the next scheduled sync.
+An MCP (Model Context Protocol) server for Joplin. A single Docker container syncs your Joplin Server workspace and exposes 23 tools for notes, notebooks, tags, search, line and section reading, partial and section-level editing, and sync status. Writes persist locally and reach Joplin Server on the next scheduled sync.
 
 ## Where it excels
 
@@ -19,9 +19,9 @@ An MCP (Model Context Protocol) server for Joplin. A single Docker container syn
 - **Not multi-user.** One container serves one Joplin account with one API token.
 - **`sync` does not force a sync.** The `sync` tool returns a status pointer; actual syncing is scheduled by the container entrypoint every `SYNC_INTERVAL_SECONDS`.
 - **`search_notes` has an upstream gap.** Joplin's search index misses notes written through the Data API — see [laurent22/joplin#11631](https://github.com/laurent22/joplin/issues/11631).
-- **Sync needs a compatible client version.** Joplin Server enforces a minimum client version; if the image's pinned Joplin CLI falls behind your server, sync fails silently until you upgrade the image.
+- **Sync needs a compatible client version.** Joplin Server enforces a minimum client version; if the image's pinned Joplin CLI is older than your server requires, sync may not complete even though the CLI exits 0. Upgrade the image — see [`docs/sync.md`](docs/sync.md).
 - **The first destructive sync cannot be prevented.** A known upstream race can damage the profile on its first occurrence; the container limits the damage, it cannot prevent it ([`docs/sync.md`](docs/sync.md)).
-- **No URL-scheme enforcement.** `JOPLIN_SERVER_URL` accepts any valid URL scheme; front the MCP endpoint with TLS yourself if you expose it beyond loopback.
+- **URL scheme is not restricted.** `JOPLIN_SERVER_URL` accepts any valid URL scheme; use HTTPS for your Joplin Server, and put a TLS-terminating reverse proxy in front of the MCP endpoint if you expose it beyond loopback.
 
 ## How to install it via image
 
@@ -40,9 +40,9 @@ docker run -d \
 ```
 
 - The `joplin_data` volume stores the Joplin profile and SQLite database — keep it, or your notes re-sync from scratch on the next start.
-- If Joplin Server runs on the same host, use `https://host.docker.internal:22300` as `JOPLIN_SERVER_URL`.
+- If Joplin Server runs on the same host, use a URL the container can reach (on Docker Desktop, `https://host.docker.internal:22300`; on Linux, the host gateway address or `--add-host=host.docker.internal:host-gateway`).
 - To track unreleased builds, use the `latest-testing` tag instead of `latest`.
-- The container always listens on port 3000; to publish a different host port, change the left side of `-p` (see `MCP_HOST_PORT` below).
+- The container always listens on port 3000; to publish a different host port, change the left side of `-p` (the compose file uses `MCP_HOST_PORT` for this).
 
 ## MCP client configuration
 
@@ -69,6 +69,9 @@ The container serves MCP over HTTP (not stdio). Point your MCP client at the pub
 | `JOPLIN_DATA_API_PORT` | No | `41184` | Internal Data API listen port (rarely changed) |
 | `LOG_LEVEL` | No | `info` | `debug`, `info`, `warn`, `error`, `silent` |
 | `SYNC_INTERVAL_SECONDS` | No | `300` | Periodic sync interval in seconds |
+| `EDIT_MAX_CHANGED_LINES` | No | `30` | Max `changed_lines` entries returned by `replace_in_note`; `0` returns none (literal zero, not unlimited) |
+| `EDIT_MAX_CONTEXT_WORDS` | No | `10` | Context words before/after each replacement in `changed_lines` excerpts; `0` returns the replacement text only |
+| `EDIT_MAX_EXCERPT_CHARS` | No | `500` | Hard character cap for each `changed_lines` excerpt in `replace_in_note`, including the replacement text; the cap is centred on the replacement so it is always included (unless the replacement alone exceeds it, then the capped replacement is returned); `0` returns empty excerpt text |
 | `SYNC_MAX_DELETE_COUNT` | No | `100` | Max deletions per sync before sync halts; `-1` disables the breaker, `0` trips on any deletion |
 | `MCP_HOST_PORT` | No | `3000` | Host-side MCP port (used by the compose file's port mapping) |
 | `JOPLIN_MASTER_PASSWORD` | No | — | E2EE master password; leave unset unless E2EE is enabled on the server |

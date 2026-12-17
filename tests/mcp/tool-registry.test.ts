@@ -15,27 +15,33 @@ describe('ToolRegistry', () => {
   // Tool listing
   // =========================================================================
 
-  it('getAllTools returns all 17 registered tools', () => {
+  it('getAllTools returns all 23 registered tools', () => {
     const tools = registry.getAllTools();
     // Intentionally brittle (see PR review): if a legitimate MCP tool is added,
     // this test failing is the reminder that the tool count must also be updated
     // in README.md, PROMPT.md, SBOM.md and the other tests/docs referencing it.
-    expect(tools).toHaveLength(17);
+    expect(tools).toHaveLength(23);
   });
 
-  it('getToolNames returns all 17 tool names', () => {
+  it('getToolNames returns all 23 tool names', () => {
     const names = registry.getToolNames();
     // Intentionally brittle: tool count changed — update docs and other tests.
-    expect(names).toHaveLength(17);
+    expect(names).toHaveLength(23);
     expect(names).toContain('list_notebooks');
     expect(names).toContain('search_notes');
     expect(names).toContain('read_note');
+    expect(names).toContain('read_note_lines');
+    expect(names).toContain('read_note_section');
+    expect(names).toContain('list_sections');
+    expect(names).toContain('find_sections');
     expect(names).toContain('read_notebook');
     expect(names).toContain('read_multinote');
     expect(names).toContain('read_tags');
     expect(names).toContain('create_note');
     expect(names).toContain('create_folder');
     expect(names).toContain('edit_note');
+    expect(names).toContain('replace_in_note');
+    expect(names).toContain('update_note_section');
     expect(names).toContain('edit_folder');
     expect(names).toContain('create_tag');
     expect(names).toContain('tag_note');

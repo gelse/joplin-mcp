@@ -25,9 +25,10 @@ describe('Error classes', () => {
   });
 
   it('DataApiError carries status code', () => {
-    const err = new DataApiError('Server error', 500, 'trace');
+    const err = new DataApiError('Server error', 500);
     expect(err.statusCode).toBe(500);
-    expect(err.responseBody).toBe('trace');
+    expect(err.message).toBe('Server error');
+    expect('responseBody' in err).toBe(false);
   });
 
   it('ConflictError has 409 status', () => {

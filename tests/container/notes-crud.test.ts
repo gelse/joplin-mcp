@@ -119,11 +119,23 @@ describe('Notes CRUD', () => {
     const newTitle = `note-edit-updated-${uid()}`;
     const newBody = `Updated body content`;
 
-    await callTool<NoteResult>(client, 'edit_note', {
+    const editResult = await callTool<{
+      success: true;
+      updated_time: number;
+      length_before: number;
+      length_after: number;
+    }>(client, 'edit_note', {
       note_id: created.id,
       title: newTitle,
       body: newBody,
     });
+
+    expect(editResult).toMatchObject({
+      success: true,
+      length_before: body.length,
+      length_after: newBody.length,
+    });
+    expect(editResult).not.toHaveProperty('body');
 
     const note = await callTool<NoteResult>(client, 'read_note', {
       note_id: created.id,
