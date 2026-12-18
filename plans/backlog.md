@@ -9,16 +9,17 @@
 
 Short form: `M1-index` = `plans/_finished/M1-e2ee-encrypted-titles-repro-test.md`.
 
-**At a glance:** 2 live plans · 2 maintainer actions · 1 standing duty ·
-1 grouped dormant-conditionals row (Q10/Q11/Q12, never observed) · 35 closed
-lines — 34 closed IDs plus one G1–G12 aggregate line.
+**At a glance:** 3 live plans · 2 maintainer actions · 1 standing duty ·
+1 grouped dormant-conditionals row (Q10/Q11/Q12, never observed) · 37 closed
+lines — 36 closed IDs plus one G1–G12 aggregate line.
 
 ## 1. Live plans
 
 | ID | Item | State and what | Pointer |
 |----|------|----------------|---------|
 | F2 → M13 | Periodic `check_e2ee_state()` in the sync loop | Deferred by M2-T3 Risk 5 (the delivered check runs once at boot, not periodically); now planned. Owner: unowned. | `plans/M13-periodic-e2ee-state-check.md` |
-| F3 → M14 | Node-side `/health/e2ee` endpoint | Deferred by both M2-T3 and M2-T4 (M2 excluded `src/`); would replace the shell-side SQLite probe with a real endpoint. Owner: unowned. | `plans/M14-node-health-e2ee-endpoint.md` |
+| F7 → M19 | Sync failure visibility: state file, `/health` sync block + halt read, tool warnings, opt-in unhealthy healthcheck | Supersedes #26; absorbs the retired M14 read side. Issue #59. Owner: unowned. | `plans/M19-sync-failure-visibility.md` |
+| F8 → M20 | Fail fast at startup on client/server version mismatch | Split out of #26. Issue #60. Owner: unowned. | `plans/M20-startup-version-mismatch-fail-fast.md` |
 
 ## 2. Maintainer actions
 
@@ -81,6 +82,8 @@ pre-prune text: `git show HEAD:plans/backlog.md`.
 - **E5** — M1 compose soft-dependency verification never recorded — RESOLVED 2026-10-04 (Compose 5.5.1 ≥ 2.32 recorded) — `plans/_finished/M1-T1-test-stack-real-server-and-seed.md:245`.
 - **E6** — M2-T4 Step-1/Step-5 plan commands vacuous on a committed tree — DISCHARGED 2026-10-08: the vacuous commands and the history-proof annotation are recorded in the M2-T4 filing note — `plans/_finished/M2-T4-flip-to-green-verification-and-docs.md:12-21`.
 - **G1–G12** — twelve settled decisions/invariants (fix scope, image float, opt-in CI, REST-API answer, seed/runner contracts, CI choices, accepted structural debts) — all settled pre-2026-10-04, do not re-open; the full table is recoverable verbatim from `git show a54f259:plans/backlog.md`.
+- **Issue #26 / sync-failure-detection-plan** — RETIRED 2026-12-18 (superseded by issues #59/M19 and #60/M20; old design was stale and over-scoped, 0 of 4 steps implemented) — stale plan removed from `_finished`; recoverable via `git show f0ab31f:plans/_finished/sync-failure-detection-plan.md`.
+- **F3 / M14** — RETIRED 2026-12-18 (folded into M19's `/health` `halt` block; no separate `/health/e2ee` endpoint) — plan removed; recoverable via `git show f0ab31f:plans/M14-node-health-e2ee-endpoint.md`.
 
 ## 6. Provenance — 2026-10-08 triage
 
